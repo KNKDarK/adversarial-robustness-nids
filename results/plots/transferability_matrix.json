@@ -1,0 +1,172 @@
+{
+    "Clean Baseline": {
+        "Random Forest": {
+            "accuracy": 0.7906666666666666,
+            "precision": 0.9676840215439856,
+            "recall": 0.6455089820359281,
+            "f1": 0.7744252873563219,
+            "evasion_rate_percent": 35.449101796407184,
+            "attack_success_rate_percent": 35.449101796407184
+        },
+        "DNN": {
+            "accuracy": 0.812,
+            "precision": 0.9585406301824212,
+            "recall": 0.6922155688622754,
+            "f1": 0.803894297635605,
+            "evasion_rate_percent": 30.778443113772454,
+            "attack_success_rate_percent": 30.778443113772454
+        },
+        "1D-CNN": {
+            "accuracy": 0.732,
+            "precision": 0.9016697588126159,
+            "recall": 0.5820359281437125,
+            "f1": 0.7074235807860262,
+            "evasion_rate_percent": 41.796407185628745,
+            "attack_success_rate_percent": 41.796407185628745
+        },
+        "LSTM": {
+            "accuracy": 0.7953333333333333,
+            "precision": 0.9036697247706422,
+            "recall": 0.7077844311377246,
+            "f1": 0.7938213566151779,
+            "evasion_rate_percent": 29.221556886227546,
+            "attack_success_rate_percent": 29.221556886227546
+        }
+    },
+    "FGSM (\u03b5=0.05)": {
+        "Random Forest": {
+            "accuracy": 0.472,
+            "precision": 0.5250875145857643,
+            "recall": 0.5389221556886228,
+            "f1": 0.5319148936170213,
+            "evasion_rate_percent": 46.10778443113773,
+            "attack_success_rate_percent": 46.10778443113773
+        },
+        "DNN": {
+            "accuracy": 0.5713333333333334,
+            "precision": 0.5780487804878048,
+            "recall": 0.8514970059880239,
+            "f1": 0.6886198547215496,
+            "evasion_rate_percent": 14.850299401197606,
+            "attack_success_rate_percent": 14.850299401197606
+        },
+        "1D-CNN": {
+            "accuracy": 0.742,
+            "precision": 0.7413793103448276,
+            "recall": 0.8239520958083832,
+            "f1": 0.7804878048780488,
+            "evasion_rate_percent": 17.604790419161674,
+            "attack_success_rate_percent": 17.604790419161674
+        },
+        "LSTM": {
+            "accuracy": 0.7886666666666666,
+            "precision": 0.8877245508982036,
+            "recall": 0.7101796407185629,
+            "f1": 0.7890884896872921,
+            "evasion_rate_percent": 28.982035928143713,
+            "attack_success_rate_percent": 28.982035928143713
+        }
+    },
+    "FGSM (\u03b5=0.10)": {
+        "Random Forest": {
+            "accuracy": 0.4766666666666667,
+            "precision": 0.5266524520255863,
+            "recall": 0.5916167664670658,
+            "f1": 0.5572476029328821,
+            "evasion_rate_percent": 40.83832335329342,
+            "attack_success_rate_percent": 40.83832335329342
+        },
+        "DNN": {
+            "accuracy": 0.5233333333333333,
+            "precision": 0.5439238653001464,
+            "recall": 0.8898203592814371,
+            "f1": 0.6751476601544752,
+            "evasion_rate_percent": 11.017964071856287,
+            "attack_success_rate_percent": 11.017964071856287
+        },
+        "1D-CNN": {
+            "accuracy": 0.7673333333333333,
+            "precision": 0.7515527950310559,
+            "recall": 0.8694610778443114,
+            "f1": 0.8062187673514714,
+            "evasion_rate_percent": 13.053892215568863,
+            "attack_success_rate_percent": 13.053892215568863
+        },
+        "LSTM": {
+            "accuracy": 0.7926666666666666,
+            "precision": 0.8711048158640227,
+            "recall": 0.7365269461077845,
+            "f1": 0.7981829980532122,
+            "evasion_rate_percent": 26.34730538922156,
+            "attack_success_rate_percent": 26.34730538922156
+        }
+    },
+    "PGD (\u03b5=0.05)": {
+        "Random Forest": {
+            "accuracy": 0.56,
+            "precision": 0.618403247631935,
+            "recall": 0.5473053892215569,
+            "f1": 0.5806861499364676,
+            "evasion_rate_percent": 45.26946107784431,
+            "attack_success_rate_percent": 45.26946107784431
+        },
+        "DNN": {
+            "accuracy": 0.5446666666666666,
+            "precision": 0.5568862275449101,
+            "recall": 0.8910179640718563,
+            "f1": 0.685398433901428,
+            "evasion_rate_percent": 10.89820359281437,
+            "attack_success_rate_percent": 10.89820359281437
+        },
+        "1D-CNN": {
+            "accuracy": 0.6966666666666667,
+            "precision": 0.6903807615230461,
+            "recall": 0.8251497005988024,
+            "f1": 0.75177304964539,
+            "evasion_rate_percent": 17.485029940119762,
+            "attack_success_rate_percent": 17.485029940119762
+        },
+        "LSTM": {
+            "accuracy": 0.8013333333333333,
+            "precision": 0.8776371308016878,
+            "recall": 0.7473053892215569,
+            "f1": 0.8072445019404916,
+            "evasion_rate_percent": 25.269461077844312,
+            "attack_success_rate_percent": 25.269461077844312
+        }
+    },
+    "PGD (\u03b5=0.10)": {
+        "Random Forest": {
+            "accuracy": 0.622,
+            "precision": 0.6914285714285714,
+            "recall": 0.5796407185628742,
+            "f1": 0.6306188925081433,
+            "evasion_rate_percent": 42.035928143712574,
+            "attack_success_rate_percent": 42.035928143712574
+        },
+        "DNN": {
+            "accuracy": 0.5226666666666666,
+            "precision": 0.5419901199717714,
+            "recall": 0.9197604790419162,
+            "f1": 0.6820603907637656,
+            "evasion_rate_percent": 8.023952095808383,
+            "attack_success_rate_percent": 8.023952095808383
+        },
+        "1D-CNN": {
+            "accuracy": 0.6713333333333333,
+            "precision": 0.6723790322580645,
+            "recall": 0.7988023952095809,
+            "f1": 0.7301587301587301,
+            "evasion_rate_percent": 20.119760479041915,
+            "attack_success_rate_percent": 20.119760479041915
+        },
+        "LSTM": {
+            "accuracy": 0.8026666666666666,
+            "precision": 0.8727524204702628,
+            "recall": 0.755688622754491,
+            "f1": 0.810012836970475,
+            "evasion_rate_percent": 24.431137724550897,
+            "attack_success_rate_percent": 24.431137724550897
+        }
+    }
+}

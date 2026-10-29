@@ -1,0 +1,16 @@
+# Python & Environments
+.venv/
+env/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.ipynb_checkpoints
+
+# Large Data & Binaries (regenerated via python src/preprocessing/nsl_kdd.py)
+data/raw/
+data/processed/
+
+# OS Artifacts
+.DS_Store
+Thumbs.db

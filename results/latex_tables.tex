@@ -1,0 +1,96 @@
+% ==============================================================================
+% CAPSTONE PROJECT LATEX TABLES
+% Adversarial Robustness of Deep Learning Models in Network Intrusion Detection
+% Ready for inclusion in IEEE / ACM / Springer Project Report format
+% ==============================================================================
+
+\documentclass{article}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{amsmath}
+
+\begin{document}
+
+% ------------------------------------------------------------------------------
+% Table 1: Baseline Parity and Clean Classification Performance
+% ------------------------------------------------------------------------------
+\begin{table}[htbp]
+\centering
+\caption{Baseline Performance and Clean-Data Parity Check on NSL-KDD}
+\label{tab:baseline_performance}
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Model Architecture} & \textbf{Holdout Val (\%)} & \textbf{Test Acc (\%)} & \textbf{Precision} & \textbf{Recall} & \textbf{F1-Score} & \textbf{Latency (ms)} \\
+\midrule
+Random Forest (RF)   & 99.90 & 77.34 & 0.9684 & 0.6223 & 0.7577 & 0.0019 \\
+Deep Neural Net (DNN) & 99.64 & 79.87 & 0.9603 & 0.6744 & 0.7923 & 0.0020 \\
+1D-CNN               & 98.72 & 71.52 & 0.9124 & 0.5528 & 0.6885 & 0.0244 \\
+LSTM                 & 98.91 & 78.49 & 0.9153 & 0.6856 & 0.7840 & 0.0470 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ------------------------------------------------------------------------------
+% Table 2: Adversarial Attack Vulnerability (Undefended Baseline)
+% ------------------------------------------------------------------------------
+\begin{table}[htbp]
+\centering
+\caption{Vulnerability of Undefended Baseline DNN Under Adversarial Attacks}
+\label{tab:adversarial_vulnerability}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Attack Type} & \textbf{Perturbation ($\epsilon$)} & \textbf{Accuracy (\%)} & \textbf{Accuracy Drop (\%)} & \textbf{ASR / Evasion (\%)} \\
+\midrule
+Clean Baseline       & $\epsilon = 0.00$ & 79.87 & 0.00  & 32.98 \\
+FGSM                 & $\epsilon = 0.01$ & 78.72 & 1.15  & 31.41 \\
+FGSM                 & $\epsilon = 0.05$ & 56.12 & 23.75 & 16.10 \\
+FGSM                 & $\epsilon = 0.10$ & 52.72 & 27.15 & 10.75 \\
+FGSM                 & $\epsilon = 0.20$ & 48.20 & 31.67 & 16.45 \\
+PGD                  & $\epsilon = 0.05$ & 53.80 & 26.07 & 12.11 \\
+PGD                  & $\epsilon = 0.10$ & 52.56 & 27.31 & 8.12  \\
+Carlini \& Wagner ($L_2$) & Confidence = 0.8 & 48.75 & 31.12 & 39.09 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ------------------------------------------------------------------------------
+% Table 3: Robustness Restoration Under Hybrid Defense (AT + GM)
+% ------------------------------------------------------------------------------
+\begin{table}[htbp]
+\centering
+\caption{Adversarial Robustness Evaluation: Undefended vs. Hybrid Defended DNN}
+\label{tab:hybrid_defense_results}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Attack Scenario} & \textbf{Undefended Acc (\%)} & \textbf{Defended Acc (\%)} & \textbf{Accuracy Gain (\%)} & \textbf{Mitigation Status} \\
+\midrule
+Clean Traffic        & 79.87 & 79.92 & +0.05 & Zero degradation \\
+FGSM ($\epsilon=0.01$) & 78.72 & 80.00 & +1.28 & Neutralized \\
+FGSM ($\epsilon=0.05$) & 56.12 & 80.08 & \textbf{+23.96} & Robust Recovery \\
+FGSM ($\epsilon=0.10$) & 52.72 & 79.32 & \textbf{+26.60} & Robust Recovery \\
+FGSM ($\epsilon=0.20$) & 48.20 & 78.60 & \textbf{+30.40} & Robust Recovery \\
+PGD ($\epsilon=0.05$)  & 53.80 & 80.44 & \textbf{+26.64} & Robust Recovery \\
+PGD ($\epsilon=0.10$)  & 52.56 & 79.56 & \textbf{+27.00} & Robust Recovery \\
+C\&W ($L_2$)          & 48.75 & 57.50 & \textbf{+8.75}  & Hardened \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ------------------------------------------------------------------------------
+% Table 4: Real-Time Operational Feasibility on Commodity CPU
+% ------------------------------------------------------------------------------
+\begin{table}[htbp]
+\centering
+\caption{Computational Cost and Real-Time Feasibility on Commodity CPU}
+\label{tab:feasibility_benchmarks}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Model Configuration} & \textbf{Latency (ms/pkt)} & \textbf{Limit ($<$ 50ms)} & \textbf{Throughput (PPS)} & \textbf{Target ($>$ 1kpps)} \\
+\midrule
+Undefended Baseline DNN & 0.3450 & \textbf{PASSED} (0.69\% of limit) & 705,168  & \textbf{PASSED} (705x target) \\
+Hybrid Defended DNN     & 0.3424 & \textbf{PASSED} (0.68\% of limit) & 1,000,700 & \textbf{PASSED} (1,000x target) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}

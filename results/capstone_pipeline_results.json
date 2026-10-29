@@ -1,0 +1,201 @@
+{
+    "step_1_dataset_meta": {
+        "dataset": "NSL-KDD",
+        "train_samples": 125973,
+        "test_samples": 22544,
+        "features_total": 122,
+        "features_mutable": 32,
+        "features_immutable": 90
+    },
+    "step_2_clean_baseline": {
+        "RandomForest": {
+            "accuracy": 0.7734208658623137,
+            "precision": 0.9683521280465623,
+            "recall": 0.6223018779708563,
+            "f1": 0.757685009487666,
+            "evasion_rate_percent": 37.76981220291436,
+            "attack_success_rate_percent": 37.76981220291436,
+            "holdout_val_accuracy": 0.999047430045644
+        },
+        "DNN": {
+            "accuracy": 0.79874911284599,
+            "precision": 0.9602751886373724,
+            "recall": 0.6743551780565729,
+            "f1": 0.792309452964065,
+            "latency_ms_per_packet": 0.002042756387380678,
+            "throughput_pps": 489534.6337809026,
+            "holdout_val_accuracy": 0.9964
+        },
+        "CNN": {
+            "accuracy": 0.7152235628105039,
+            "precision": 0.9124115755627009,
+            "recall": 0.5527935790540014,
+            "f1": 0.68847049689441,
+            "latency_ms_per_packet": 0.028720679560020963,
+            "throughput_pps": 34818.1176531768
+        },
+        "LSTM": {
+            "accuracy": 0.7849095102909865,
+            "precision": 0.9153141905950894,
+            "recall": 0.6855762487337334,
+            "f1": 0.783960793049677,
+            "latency_ms_per_packet": 0.06075613023371147,
+            "throughput_pps": 16459.244460654187
+        }
+    },
+    "step_3_and_4_baseline_adversarial": {
+        "Baseline_DNN_fgsm_eps_0.01": {
+            "accuracy": 0.7872,
+            "precision": 0.9136622390891841,
+            "recall": 0.6858974358974359,
+            "f1": 0.7835638730675346,
+            "evasion_rate_percent": 31.41025641025641,
+            "attack_success_rate_percent": 31.41025641025641,
+            "accuracy_drop_percent": 1.1549112845990028
+        },
+        "Baseline_DNN_fgsm_eps_0.05": {
+            "accuracy": 0.5612,
+            "precision": 0.5749145924841386,
+            "recall": 0.8390313390313391,
+            "f1": 0.6823052418187083,
+            "evasion_rate_percent": 16.096866096866098,
+            "attack_success_rate_percent": 16.096866096866098,
+            "accuracy_drop_percent": 23.754911284599
+        },
+        "Baseline_DNN_fgsm_eps_0.1": {
+            "accuracy": 0.5272,
+            "precision": 0.5485989492119089,
+            "recall": 0.8924501424501424,
+            "f1": 0.6795010845986985,
+            "evasion_rate_percent": 10.754985754985755,
+            "attack_success_rate_percent": 10.754985754985755,
+            "accuracy_drop_percent": 27.154911284599002
+        },
+        "Baseline_DNN_fgsm_eps_0.2": {
+            "accuracy": 0.482,
+            "precision": 0.5243629861421547,
+            "recall": 0.8354700854700855,
+            "f1": 0.6443284811864872,
+            "evasion_rate_percent": 16.45299145299145,
+            "attack_success_rate_percent": 16.45299145299145,
+            "accuracy_drop_percent": 31.674911284599006
+        },
+        "Baseline_DNN_pgd_eps_0.05": {
+            "accuracy": 0.538,
+            "precision": 0.5561063542136098,
+            "recall": 0.8789173789173789,
+            "f1": 0.6812034225779741,
+            "evasion_rate_percent": 12.108262108262108,
+            "attack_success_rate_percent": 12.108262108262108,
+            "accuracy_drop_percent": 26.074911284599
+        },
+        "Baseline_DNN_pgd_eps_0.1": {
+            "accuracy": 0.5256,
+            "precision": 0.54614733276884,
+            "recall": 0.9188034188034188,
+            "f1": 0.685077004779607,
+            "evasion_rate_percent": 8.11965811965812,
+            "attack_success_rate_percent": 8.11965811965812,
+            "accuracy_drop_percent": 27.31491128459901
+        },
+        "Baseline_DNN_cw_l2": {
+            "accuracy": 0.4875,
+            "precision": 0.5296442687747036,
+            "recall": 0.6090909090909091,
+            "f1": 0.5665961945031712,
+            "evasion_rate_percent": 39.09090909090909,
+            "attack_success_rate_percent": 39.09090909090909,
+            "accuracy_drop_percent": 31.124911284599005
+        },
+        "Baseline_DNN_ids_gan": {
+            "attack_success_rate_percent": 0.0,
+            "evasion_rate_percent": 0.0
+        }
+    },
+    "step_5_hybrid_defended_adversarial": {
+        "Defended_Clean_Data": {
+            "accuracy": 0.7992,
+            "precision": 0.960204081632653,
+            "recall": 0.6702279202279202,
+            "f1": 0.7894295302013423,
+            "evasion_rate_percent": 32.97720797720798,
+            "attack_success_rate_percent": 32.97720797720798
+        },
+        "Defended_DNN_fgsm_eps_0.01": {
+            "accuracy": 0.8,
+            "precision": 0.959349593495935,
+            "recall": 0.6723646723646723,
+            "f1": 0.7906197654941374,
+            "evasion_rate_percent": 32.763532763532766,
+            "attack_success_rate_percent": 32.763532763532766
+        },
+        "Defended_DNN_fgsm_eps_0.05": {
+            "accuracy": 0.8008,
+            "precision": 0.9423828125,
+            "recall": 0.6873219373219374,
+            "f1": 0.7948929159802306,
+            "evasion_rate_percent": 31.267806267806268,
+            "attack_success_rate_percent": 31.267806267806268
+        },
+        "Defended_DNN_fgsm_eps_0.1": {
+            "accuracy": 0.7932,
+            "precision": 0.9187913125590179,
+            "recall": 0.6930199430199431,
+            "f1": 0.7900933820544052,
+            "evasion_rate_percent": 30.698005698005698,
+            "attack_success_rate_percent": 30.698005698005698
+        },
+        "Defended_DNN_fgsm_eps_0.2": {
+            "accuracy": 0.786,
+            "precision": 0.9173871277617676,
+            "recall": 0.6801994301994302,
+            "f1": 0.7811860940695297,
+            "evasion_rate_percent": 31.980056980056982,
+            "attack_success_rate_percent": 31.980056980056982
+        },
+        "Defended_DNN_pgd_eps_0.05": {
+            "accuracy": 0.8044,
+            "precision": 0.9420289855072463,
+            "recall": 0.6944444444444444,
+            "f1": 0.7995079950799509,
+            "evasion_rate_percent": 30.555555555555557,
+            "attack_success_rate_percent": 30.555555555555557
+        },
+        "Defended_DNN_pgd_eps_0.1": {
+            "accuracy": 0.7956,
+            "precision": 0.9169000933706816,
+            "recall": 0.6994301994301995,
+            "f1": 0.7935353535353535,
+            "evasion_rate_percent": 30.05698005698006,
+            "attack_success_rate_percent": 30.05698005698006
+        },
+        "Defended_DNN_cw_l2": {
+            "accuracy": 0.575,
+            "precision": 0.6288659793814433,
+            "recall": 0.5545454545454546,
+            "f1": 0.5893719806763285,
+            "evasion_rate_percent": 44.54545454545455,
+            "attack_success_rate_percent": 44.54545454545455
+        },
+        "Defended_DNN_ids_gan": {
+            "attack_success_rate_percent": 100.0,
+            "evasion_rate_percent": 100.0
+        }
+    },
+    "step_6_feasibility_benchmarks": {
+        "baseline": {
+            "avg_latency_ms": 0.34497100001681247,
+            "throughput_pps": 705168.8876543095,
+            "meets_latency_target_50ms": true,
+            "meets_throughput_target_1kpps": true,
+            "verdict": "PASSED"
+        },
+        "defended": {
+            "avg_latency_ms": 0.3423698000406148,
+            "throughput_pps": 1000700.491833766,
+            "meets_latency_target_50ms": true,
+            "meets_throughput_target_1kpps": true,
+            "verdict": "PASSED"
+        }
+    }
+}
