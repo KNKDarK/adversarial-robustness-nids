@@ -670,11 +670,21 @@ def run(seed: int = SEED, fast: bool = False, device: torch.device = None) -> di
     return results
 
 
-def write_results(results: dict, seed: int):
+def write_results(results: dict, seed: int, fast: bool = False):
+    """
+    Write the run to results/seed_<seed>.json.
+
+    Smoke runs (`--fast`) write to results/seed_<seed>_fast.json and never mirror
+    the canonical file, so a quick test can never overwrite reportable numbers.
+    """
     os.makedirs(RESULTS_DIR, exist_ok=True)
-    path = os.path.join(RESULTS_DIR, f"seed_{seed}.json")
+    suffix = "_fast" if fast else ""
+    path = os.path.join(RESULTS_DIR, f"seed_{seed}{suffix}.json")
     with open(path, "w") as f:
         json.dump(results, f, indent=2)
+    if fast:
+        print(f"\nFAST smoke-run results written to {path} (not aggregated, not reportable)")
+        return path
     if seed == SEED:
         with open(os.path.join(RESULTS_DIR, "capstone_pipeline_results.json"), "w") as f:
             json.dump(results, f, indent=2)
@@ -698,7 +708,7 @@ def main(argv=None):
     seeds = args.seeds if args.seeds else [args.seed]
     for seed in seeds:
         results = run(seed=seed, fast=args.fast)
-        write_results(results, seed)
+        write_results(results, seed, fast=args.fast)
 
     if args.summarize:
         from src.evaluation.summarize_results import summarize
