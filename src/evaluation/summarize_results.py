@@ -306,8 +306,10 @@ def _write_latex(summary: dict, path: str):
         lines.append(r"\hline")
     lines += [r"\end{tabular}", r"\end{table}", ""]
 
+    # LaTeX needs \pm instead of the Unicode sign
+    body = "\n".join(lines).replace("±", r"$\pm$")
     with open(path, "w") as f:
-        f.write("\n".join(lines) + "\n")
+        f.write(body + "\n")
 
 
 if __name__ == "__main__":
