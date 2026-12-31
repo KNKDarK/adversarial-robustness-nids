@@ -5,12 +5,14 @@ All values are percentages except where noted; every number is traceable to `res
 
 ## Clean performance (held-out test set)
 
+Values are `mean ± std [95% bootstrap CI of the mean]`; the CI is coarse at n = 6 seeds.
+
 | Model | Validation-split accuracy | Test accuracy | Test recall (attack TPR) | Test FPR | Test F1 |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| RandomForest | 99.78 ± 0.02% | 77.80 ± 1.05% | 63.06 ± 1.82% | 2.72 ± 0.04% | 76.3731 ± 1.3793 |
-| DNN | 99.45 ± 0.06% | 79.23 ± 1.31% | 67.79 ± 1.71% | 5.64 ± 1.81% | 78.7904 ± 1.4046 |
-| CNN | 98.58 ± 0.31% | 73.13 ± 1.50% | 58.48 ± 3.09% | 7.52 ± 0.65% | 71.2055 ± 2.1970 |
-| LSTM | 92.78 ± 4.28% | 76.74 ± 6.12% | 64.08 ± 13.34% | 6.53 ± 4.52% | 75.0890 ± 9.4984 |
+| RandomForest | 99.78 ± 0.02 [99.77, 99.80]% | 77.80 ± 1.05 [77.00, 78.53]% | 63.06 ± 1.82 [61.65, 64.32]% | 2.72 ± 0.04 [2.69, 2.74]% | 76.3731 ± 1.3793 |
+| DNN | 99.45 ± 0.06 [99.41, 99.50]% | 79.23 ± 1.31 [78.27, 80.25]% | 67.79 ± 1.71 [66.59, 69.13]% | 5.64 ± 1.81 [4.33, 6.89]% | 78.7904 ± 1.4046 |
+| CNN | 98.58 ± 0.31 [98.37, 98.80]% | 73.13 ± 1.50 [72.11, 74.31]% | 58.48 ± 3.09 [56.41, 60.96]% | 7.52 ± 0.65 [7.14, 8.07]% | 71.2055 ± 2.1970 |
+| LSTM | 92.78 ± 4.28 [89.29, 95.37]% | 76.74 ± 6.12 [71.91, 80.68]% | 64.08 ± 13.34 [53.65, 72.86]% | 6.53 ± 4.52 [3.18, 9.64]% | 75.0890 ± 9.4984 |
 
 ## Undefended DNN under targeted attacks (adversarial test subset)
 
@@ -18,18 +20,18 @@ ASR = conditional evasion rate on samples detected on clean input; FNR = legacy 
 
 | Attack | Accuracy | ASR | FNR (legacy) | n flipped / eligible |
 | :--- | :---: | :---: | :---: | :---: |
-| fgsm_eps_0.01 | 78.17 ± 1.63% | 3.53 ± 0.87% | 34.91 ± 2.02% | 34 / 946 |
-| fgsm_eps_0.05 | 76.51 ± 1.62% | 9.18 ± 1.87% | 38.73 ± 1.47% | 87 / 946 |
-| fgsm_eps_0.1 | 74.97 ± 1.38% | 14.44 ± 2.19% | 42.29 ± 1.37% | 137 / 946 |
-| fgsm_eps_0.2 | 71.38 ± 1.51% | 25.88 ± 2.75% | 49.97 ± 2.51% | 245 / 946 |
-| pgd_eps_0.05 | 76.33 ± 1.57% | 9.65 ± 1.73% | 39.06 ± 1.41% | 92 / 946 |
-| pgd_eps_0.1 | 74.35 ± 1.48% | 16.21 ± 1.80% | 43.46 ± 2.01% | 154 / 946 |
-| realisable_pgd_eps_0.05 | 76.50 ± 1.61% | 9.16 ± 1.78% | 38.72 ± 1.44% | 87 / 946 |
-| realisable_pgd_eps_0.1 | 74.53 ± 1.56% | 15.40 ± 1.56% | 42.92 ± 1.91% | 146 / 946 |
-| cw_l2_inloop | 43.83 ± 2.58% | 99.52 ± 1.18% | 99.70 ± 0.73% | 77 / 78 |
-| cw_l2_inloop_realisable | 46.25 ± 3.39% | 93.05 ± 3.85% | 95.22 ± 2.68% | 72 / 78 |
-| cw_l2_art | 54.42 ± 3.94% | 71.26 ± 10.12% | 80.38 ± 6.56% | 55 / 78 |
-| gradient_generator_exploratory | 61.74 ± 47.77% | 38.76 ± 47.70% | 38.26 ± 47.77% | 367 / 946 |
+| fgsm_eps_0.01 | 78.17 ± 1.63% | 3.53 ± 0.87 [3.01, 4.25]% | 34.91 ± 2.02% | 34 / 946 |
+| fgsm_eps_0.05 | 76.51 ± 1.62% | 9.18 ± 1.87 [7.61, 10.34]% | 38.73 ± 1.47% | 87 / 946 |
+| fgsm_eps_0.1 | 74.97 ± 1.38% | 14.44 ± 2.19 [12.56, 15.64]% | 42.29 ± 1.37% | 137 / 946 |
+| fgsm_eps_0.2 | 71.38 ± 1.51% | 25.88 ± 2.75 [23.84, 27.74]% | 49.97 ± 2.51% | 245 / 946 |
+| pgd_eps_0.05 | 76.33 ± 1.57% | 9.65 ± 1.73 [8.28, 10.79]% | 39.06 ± 1.41% | 92 / 946 |
+| pgd_eps_0.1 | 74.35 ± 1.48% | 16.21 ± 1.80 [14.95, 17.58]% | 43.46 ± 2.01% | 154 / 946 |
+| realisable_pgd_eps_0.05 | 76.50 ± 1.61% | 9.16 ± 1.78 [7.65, 10.21]% | 38.72 ± 1.44% | 87 / 946 |
+| realisable_pgd_eps_0.1 | 74.53 ± 1.56% | 15.40 ± 1.56 [14.33, 16.58]% | 42.92 ± 1.91% | 146 / 946 |
+| cw_l2_inloop | 43.06 ± 2.12% | 99.75 ± 0.60 [99.26, 100.00]% | 99.85 ± 0.37% | 231 / 231 |
+| cw_l2_inloop_realisable | 44.89 ± 2.57% | 94.62 ± 2.85 [92.46, 96.55]% | 96.32 ± 2.06% | 219 / 231 |
+| cw_l2_art | 53.83 ± 3.17% | 71.03 ± 8.66 [64.70, 77.36]% | 80.48 ± 5.78% | 164 / 231 |
+| gradient_generator_exploratory | 61.74 ± 47.77% | 38.76 ± 47.70 [5.74, 71.99]% | 38.26 ± 47.77% | 367 / 946 |
 
 ## Defense configurations (adaptive attacks vs transferred attacks)
 
@@ -45,8 +47,8 @@ ASR = conditional evasion rate on samples detected on clean input; FNR = legacy 
 | adversarial_training | pgd_eps_0.1 | 75.94 ± 0.62% | 12.43 ± 1.94% | 40.72 ± 1.90% |
 | adversarial_training | realisable_pgd_eps_0.05 | 77.35 ± 0.43% | 8.36 ± 1.77% | 38.00 ± 1.64% |
 | adversarial_training | realisable_pgd_eps_0.1 | 76.09 ± 0.51% | 11.84 ± 1.79% | 40.33 ± 1.82% |
-| adversarial_training | cw_l2_inloop | 44.25 ± 2.44% | 98.59 ± 1.73% | 98.97 ± 1.28% |
-| adversarial_training | cw_l2_inloop_realisable | 46.92 ± 2.15% | 91.55 ± 4.09% | 94.13 ± 3.01% |
+| adversarial_training | cw_l2_inloop | 43.56 ± 1.58% | 98.57 ± 2.20% | 99.01 ± 1.53% |
+| adversarial_training | cw_l2_inloop_realisable | 45.69 ± 1.39% | 92.75 ± 3.52% | 95.03 ± 2.49% |
 | adversarial_training | fgsm_eps_0.01 (transfer) | 79.39 ± 0.47% | 1.31 ± 0.99% | 33.12 ± 1.82% |
 | adversarial_training | fgsm_eps_0.05 (transfer) | 78.95 ± 0.43% | 2.96 ± 1.16% | 33.81 ± 1.81% |
 | adversarial_training | fgsm_eps_0.1 (transfer) | 78.31 ± 0.58% | 4.17 ± 1.79% | 34.39 ± 2.14% |
@@ -64,8 +66,8 @@ ASR = conditional evasion rate on samples detected on clean input; FNR = legacy 
 | input_sanitizer | realisable_pgd_eps_0.05 | 76.53 ± 1.54% | 9.38 ± 1.74% | 38.65 ± 1.38% |
 | input_sanitizer | realisable_pgd_eps_0.1 | 74.60 ± 1.63% | 15.55 ± 1.88% | 42.81 ± 2.10% |
 | input_sanitizer | eot_pgd_eps_0.1 | 74.43 ± 1.49% | 16.23 ± 1.83% | 43.27 ± 1.98% |
-| input_sanitizer | cw_l2_inloop | 43.83 ± 2.70% | 99.55 ± 0.70% | 99.69 ± 0.48% |
-| input_sanitizer | cw_l2_inloop_realisable | 46.25 ± 3.42% | 93.01 ± 4.07% | 95.22 ± 2.80% |
+| input_sanitizer | cw_l2_inloop | 43.19 ± 2.21% | 99.43 ± 0.84% | 99.60 ± 0.60% |
+| input_sanitizer | cw_l2_inloop_realisable | 44.97 ± 2.68% | 94.40 ± 3.13% | 96.17 ± 2.26% |
 | input_sanitizer | gradient_generator_exploratory | 61.52 ± 47.60% | 39.07 ± 47.51% | 38.48 ± 47.60% |
 | input_sanitizer | fgsm_eps_0.01 (transfer) | 78.19 ± 1.59% | 3.37 ± 0.87% | 34.56 ± 1.82% |
 | input_sanitizer | fgsm_eps_0.05 (transfer) | 76.48 ± 1.60% | 9.56 ± 1.87% | 38.77 ± 1.44% |
@@ -83,8 +85,8 @@ ASR = conditional evasion rate on samples detected on clean input; FNR = legacy 
 | temperature_scaled | pgd_eps_0.1 | 74.35 ± 1.48% | 16.21 ± 1.80% | 43.46 ± 2.01% |
 | temperature_scaled | realisable_pgd_eps_0.05 | 76.50 ± 1.61% | 9.16 ± 1.78% | 38.72 ± 1.44% |
 | temperature_scaled | realisable_pgd_eps_0.1 | 74.53 ± 1.56% | 15.40 ± 1.56% | 42.92 ± 1.91% |
-| temperature_scaled | cw_l2_inloop | 43.83 ± 2.70% | 99.55 ± 0.69% | 99.69 ± 0.48% |
-| temperature_scaled | cw_l2_inloop_realisable | 46.25 ± 3.39% | 93.05 ± 3.85% | 95.22 ± 2.68% |
+| temperature_scaled | cw_l2_inloop | 43.17 ± 2.21% | 99.50 ± 0.83% | 99.65 ± 0.59% |
+| temperature_scaled | cw_l2_inloop_realisable | 44.89 ± 2.57% | 94.62 ± 2.85% | 96.32 ± 2.06% |
 | temperature_scaled | fgsm_eps_0.01 (transfer) | 78.17 ± 1.63% | 3.53 ± 0.87% | 34.91 ± 2.02% |
 | temperature_scaled | fgsm_eps_0.05 (transfer) | 76.51 ± 1.62% | 9.18 ± 1.87% | 38.73 ± 1.47% |
 | temperature_scaled | fgsm_eps_0.1 (transfer) | 74.97 ± 1.38% | 14.44 ± 2.19% | 42.29 ± 1.37% |
@@ -101,8 +103,8 @@ ASR = conditional evasion rate on samples detected on clean input; FNR = legacy 
 | distilled_student | pgd_eps_0.1 | 73.53 ± 1.63% | 15.55 ± 2.66% | 43.23 ± 1.81% |
 | distilled_student | realisable_pgd_eps_0.05 | 76.84 ± 0.60% | 9.50 ± 0.79% | 39.24 ± 1.05% |
 | distilled_student | realisable_pgd_eps_0.1 | 73.94 ± 1.63% | 14.57 ± 2.29% | 42.60 ± 1.62% |
-| distilled_student | cw_l2_inloop | 46.83 ± 4.30% | 91.62 ± 6.94% | 94.29 ± 4.69% |
-| distilled_student | cw_l2_inloop_realisable | 47.58 ± 2.92% | 89.86 ± 4.39% | 93.05 ± 2.96% |
+| distilled_student | cw_l2_inloop | 45.75 ± 3.91% | 92.53 ± 6.44% | 94.96 ± 4.41% |
+| distilled_student | cw_l2_inloop_realisable | 46.97 ± 2.59% | 89.42 ± 5.52% | 92.82 ± 3.86% |
 | distilled_student | fgsm_eps_0.01 (transfer) | 78.87 ± 0.54% | 3.67 ± 0.94% | 35.32 ± 1.27% |
 | distilled_student | fgsm_eps_0.05 (transfer) | 77.17 ± 0.43% | 8.77 ± 0.88% | 38.74 ± 0.89% |
 | distilled_student | fgsm_eps_0.1 (transfer) | 75.65 ± 0.82% | 12.95 ± 2.17% | 41.54 ± 1.28% |
@@ -120,8 +122,8 @@ ASR = conditional evasion rate on samples detected on clean input; FNR = legacy 
 | hybrid_at_sanitizer | realisable_pgd_eps_0.05 | 77.60 ± 1.06% | 7.81 ± 2.08% | 36.44 ± 1.34% |
 | hybrid_at_sanitizer | realisable_pgd_eps_0.1 | 76.11 ± 1.22% | 12.28 ± 2.47% | 39.52 ± 1.61% |
 | hybrid_at_sanitizer | eot_pgd_eps_0.1 | 75.99 ± 1.40% | 12.75 ± 2.89% | 39.85 ± 1.86% |
-| hybrid_at_sanitizer | cw_l2_inloop | 44.33 ± 2.18% | 98.37 ± 1.41% | 98.84 ± 1.02% |
-| hybrid_at_sanitizer | cw_l2_inloop_realisable | 46.33 ± 3.93% | 92.93 ± 5.19% | 95.04 ± 3.73% |
+| hybrid_at_sanitizer | cw_l2_inloop | 43.64 ± 1.43% | 98.40 ± 1.70% | 98.86 ± 1.21% |
+| hybrid_at_sanitizer | cw_l2_inloop_realisable | 45.08 ± 2.69% | 94.31 ± 3.83% | 95.99 ± 2.75% |
 | hybrid_at_sanitizer | gradient_generator_exploratory | 72.29 ± 24.94% | 34.28 ± 31.58% | 27.71 ± 24.94% |
 | hybrid_at_sanitizer | fgsm_eps_0.01 (transfer) | 79.51 ± 1.11% | 2.43 ± 1.31% | 32.71 ± 1.85% |
 | hybrid_at_sanitizer | fgsm_eps_0.05 (transfer) | 79.24 ± 1.18% | 3.45 ± 1.53% | 33.12 ± 2.12% |
@@ -145,7 +147,7 @@ ASR = conditional evasion rate on samples detected on clean input; FNR = legacy 
 
 | Configuration | Median latency | p95 latency | Throughput |
 | :--- | :---: | :---: | :---: |
-| baseline_dnn_sklearn_path | 1.1757 ms | 1.4407 ms | 827 samples/s |
-| hybrid_at_sanitizer_sklearn_path | 1.2199 ms | 1.4798 ms | 797 samples/s |
-| baseline_dnn_fast_path | 0.1765 ms | 0.2628 ms | 5228 samples/s |
-| hybrid_at_sanitizer_fast_path | 0.2173 ms | 0.2898 ms | 4476 samples/s |
+| baseline_dnn_sklearn_path | 0.9733 ms | 1.3048 ms | 994 samples/s |
+| hybrid_at_sanitizer_sklearn_path | 1.0158 ms | 1.3105 ms | 953 samples/s |
+| baseline_dnn_fast_path | 0.1060 ms | 0.1799 ms | 8446 samples/s |
+| hybrid_at_sanitizer_fast_path | 0.1240 ms | 0.1867 ms | 7497 samples/s |
