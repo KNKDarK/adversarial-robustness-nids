@@ -90,3 +90,28 @@ def test_metadata_written(tmp_path, synthetic_raw_nsl_kdd):
     assert stored["seed"] == SEED
     assert stored["train_samples"] + stored["val_samples"] == 200
     assert stored["scaler_fit_samples"] == stored["train_samples"]
+
+
+def test_fast_preprocessor_matches_sklearn_transform(tmp_path, synthetic_raw_nsl_kdd):
+    """The vectorised online path must reproduce the fitted sklearn transform exactly."""
+    from src.preprocessing.nsl_kdd import FastPacketPreprocessor, transform_features
+
+    train_path, _ = synthetic_raw_nsl_kdd
+    _, out_dir = _preprocess(tmp_path, synthetic_raw_nsl_kdd)
+
+    scaler = joblib.load(os.path.join(out_dir, "scaler.joblib"))
+    encoder = joblib.load(os.path.join(out_dir, "encoder.joblib"))
+    fast = FastPacketPreprocessor(scaler, encoder)
+
+    df = add_labels(load_raw_data(str(train_path), str(train_path))[0])
+    reference = transform_features(df, scaler, encoder)
+    numeric = df[NUMERICAL_COLS].values.astype(np.float64)
+    categorical = df[CATEGORICAL_COLS].values.astype(str)
+
+    batch = fast.transform(numeric, categorical)
+    assert batch.shape == reference.shape
+    assert np.allclose(batch, reference, atol=1e-6)
+
+    single = fast.transform(numeric[0], categorical[0])
+    assert single.shape == (122,)
+    assert np.allclose(single, reference[0], atol=1e-6)

@@ -62,19 +62,27 @@ def _mask_tensor(mutable_mask: np.ndarray, device) -> torch.Tensor:
 
 
 def project_constraints(x_adv: torch.Tensor, x_clean: torch.Tensor, mutable_mask: torch.Tensor,
-                        eps: float = None) -> torch.Tensor:
+                        eps: float = None, realisable=None) -> torch.Tensor:
     """
     In-loop projection onto the valid traffic set.
 
     1. Enforce the float32 feature domain [0, 1].
     2. Enforce the L_inf ball around the clean input (if eps is given).
     3. Restore every immutable feature to its clean value.
+    4. If `realisable` (a `RealisabilityProjection`) is given, round byte/count
+       fields to non-negative integers in raw units and clip rate fields to [0, 1],
+       so the result is a feature vector an actual packet could carry. Rounding can
+       move a value by at most half a raw unit, which is at most
+       0.5 / scaler_range in scaled space (documented; see tests/test_masking.py).
     """
     x = torch.clamp(x_adv, 0.0, 1.0)
     if eps is not None:
         delta = torch.clamp(x - x_clean, -eps, eps)
         x = torch.clamp(x_clean + delta, 0.0, 1.0)
-    return mutable_mask * x + (1.0 - mutable_mask) * x_clean
+    x = mutable_mask * x + (1.0 - mutable_mask) * x_clean
+    if realisable is not None:
+        x = realisable.torch_project(x)
+    return x
 
 
 def _forward_logits(model, x, input_transform):
@@ -82,17 +90,30 @@ def _forward_logits(model, x, input_transform):
     return model(x_in)
 
 
-def _targeted_grad(model, x_adv, target_class, input_transform):
-    """Gradient of the targeted evasion loss with respect to the adversarial input."""
-    logits = _forward_logits(model, x_adv, input_transform)
+def _targeted_grad(model, x_adv, target_class, input_transform, eot_samples: int = 1):
+    """
+    Gradient of the targeted evasion loss with respect to the adversarial input.
+
+    With `eot_samples > 1` the gradient is averaged over independent draws of a
+    stochastic input transform (expectation-over-transformation, EOT), e.g. a
+    quantiser with random dither. This prevents a defense from hiding behind a
+    zero-gradient transformation.
+    """
     target = torch.full((x_adv.shape[0],), int(target_class), dtype=torch.long, device=x_adv.device)
-    loss = F.cross_entropy(logits, target)
-    return torch.autograd.grad(loss, x_adv)[0]
+    grad = None
+    draws = max(1, int(eot_samples))
+    for _ in range(draws):
+        logits = _forward_logits(model, x_adv, input_transform)
+        loss = F.cross_entropy(logits, target)
+        g = torch.autograd.grad(loss, x_adv)[0]
+        grad = g if grad is None else grad + g
+    return grad / draws
 
 
 def generate_fgsm_attacks(model, x_clean: np.ndarray, y: np.ndarray, eps_list, mutable_mask: np.ndarray,
                           device="cpu", target_class: int = TARGET_CLASS_NORMAL, targeted: bool = True,
-                          input_transform=None, batch_size: int = 256):
+                          input_transform=None, batch_size: int = 256, realisable=None,
+                          eot_samples: int = 1):
     """
     Targeted single-step FGSM: move the input along the negative gradient of the
     loss for the target (Normal) class, then project onto the traffic constraints.
@@ -109,11 +130,11 @@ def generate_fgsm_attacks(model, x_clean: np.ndarray, y: np.ndarray, eps_list, m
         for start in range(0, n, batch_size):
             xb = x_clean_t[start:start + batch_size]
             x_adv = xb.clone().detach().requires_grad_(True)
-            grad = _targeted_grad(model, x_adv, target_class, input_transform)
+            grad = _targeted_grad(model, x_adv, target_class, input_transform, eot_samples)
             # Targeted: descend the target-class loss.
             step = -eps * grad.sign() if targeted else eps * grad.sign()
             x_adv = (x_adv.detach() + step)
-            x_adv = project_constraints(x_adv, xb, mask_t, eps=eps)
+            x_adv = project_constraints(x_adv, xb, mask_t, eps=eps, realisable=realisable)
             x_adv_batches.append(x_adv.detach())
         results[f"fgsm_eps_{eps}"] = torch.cat(x_adv_batches, dim=0).cpu().numpy()
     return results
@@ -122,7 +143,8 @@ def generate_fgsm_attacks(model, x_clean: np.ndarray, y: np.ndarray, eps_list, m
 def generate_pgd_attacks(model, x_clean: np.ndarray, y: np.ndarray, eps_list, mutable_mask: np.ndarray,
                          max_iter: int = 10, device="cpu", target_class: int = TARGET_CLASS_NORMAL,
                          targeted: bool = True, input_transform=None, batch_size: int = 256,
-                         random_start: bool = True, seed: int = 42):
+                         random_start: bool = True, seed: int = 42, realisable=None,
+                         eot_samples: int = 1):
     """
     Targeted PGD with in-loop constraint projection.
 
@@ -145,20 +167,83 @@ def generate_pgd_attacks(model, x_clean: np.ndarray, y: np.ndarray, eps_list, mu
             xb = x_clean_t[start:start + batch_size]
             if random_start:
                 noise = torch.empty_like(xb).uniform_(-eps, eps, generator=gen).to(device)
-                x_adv = project_constraints(xb + noise * mask_t, xb, mask_t, eps=eps)
+                x_adv = project_constraints(xb + noise * mask_t, xb, mask_t, eps=eps, realisable=realisable)
             else:
                 x_adv = xb.clone()
             x_adv = x_adv.detach().requires_grad_(True)
 
             for _ in range(max_iter):
-                grad = _targeted_grad(model, x_adv, target_class, input_transform)
+                grad = _targeted_grad(model, x_adv, target_class, input_transform, eot_samples)
                 x_adv = x_adv.detach() - eps_step * grad.sign() if targeted else x_adv.detach() + eps_step * grad.sign()
-                # In-loop projection: box + eps-ball + immutable-feature restore.
-                x_adv = project_constraints(x_adv, xb, mask_t, eps=eps).detach().requires_grad_(True)
+                # In-loop projection: box + eps-ball + immutable restore (+ packet realisability).
+                x_adv = project_constraints(x_adv, xb, mask_t, eps=eps,
+                                            realisable=realisable).detach().requires_grad_(True)
 
             x_adv_batches.append(x_adv.detach())
         results[f"pgd_eps_{eps}"] = torch.cat(x_adv_batches, dim=0).cpu().numpy()
     return results
+
+
+def generate_cw_l2_inloop(model, x_clean: np.ndarray, y: np.ndarray, mutable_mask: np.ndarray,
+                          device="cpu", max_iter: int = 30, lr: float = 0.05, c: float = 10.0,
+                          kappa: float = 0.0, eps: float = None, sample_size: int = 200,
+                          batch_size: int = 64, target_class: int = TARGET_CLASS_NORMAL,
+                          input_transform=None, realisable=None, seed: int = 42) -> dict:
+    """
+    Targeted Carlini & Wagner L2, optimised directly in PyTorch with the traffic
+    constraints enforced INSIDE the optimisation loop.
+
+    Parameterisation: x_adv = 0.5 * (tanh(w) + 1); Adam on w minimises
+        ||x_adv - x||_2^2 + c * max(max_{j != target} z_j - z_target, -kappa)
+    The L_inf cap is optional (`eps=None` gives the classic unbounded-L_inf C&W that
+    only respects the [0, 1] feature domain, exactly like the ART C&W it replaces).
+    After every step w is re-derived from the projected x_adv, so the box, the L_inf
+    cap, the immutable features and (optionally) packet realisability hold at every
+    iterate. This replaces the ART C&W path, which only projected after the fact.
+    """
+    model.eval()
+    device = torch.device(device)
+    torch.manual_seed(seed)
+    mask_t = _mask_tensor(mutable_mask, device)
+
+    n = min(int(sample_size), len(x_clean))
+    sub_x = np.asarray(x_clean[:n], dtype=np.float32)
+    sub_y = np.asarray(y[:n])
+    x_all = torch.as_tensor(sub_x, dtype=torch.float32, device=device)
+
+    outs = []
+    for start in range(0, n, batch_size):
+        xb = x_all[start:start + batch_size]
+        w = nn.Parameter(torch.atanh(torch.clamp(2.0 * xb - 1.0, -1 + 1e-6, 1 - 1e-6)))
+        opt = torch.optim.Adam([w], lr=lr)
+        target = torch.full((len(xb),), int(target_class), dtype=torch.long, device=device)
+
+        for _ in range(max_iter):
+            opt.zero_grad()
+            x_adv = project_constraints(0.5 * (torch.tanh(w) + 1.0), xb, mask_t, eps=eps, realisable=realisable)
+            logits = _forward_logits(model, x_adv, input_transform)
+            z_target = logits.gather(1, target.unsqueeze(1)).squeeze(1)
+            other = logits.clone()
+            other.scatter_(1, target.unsqueeze(1), -1e9)
+            margin = other.max(dim=1).values - z_target
+            f = torch.clamp(margin, min=-kappa)
+            dist = ((x_adv - xb) ** 2).sum(dim=1)
+            loss = (dist + c * f).sum()
+            loss.backward()
+            opt.step()
+            with torch.no_grad():
+                x_proj = project_constraints(0.5 * (torch.tanh(w) + 1.0), xb, mask_t, eps=eps,
+                                             realisable=realisable)
+                w.data = torch.atanh(torch.clamp(2.0 * x_proj - 1.0, -1 + 1e-6, 1 - 1e-6))
+        with torch.no_grad():
+            x_final = project_constraints(0.5 * (torch.tanh(w) + 1.0), xb, mask_t, eps=eps, realisable=realisable)
+        outs.append(x_final.detach().cpu())
+
+    x_adv_all = torch.cat(outs, dim=0).numpy()
+    mean_l2 = float(np.linalg.norm(x_adv_all - sub_x, axis=1).mean())
+    return {"cw_l2_inloop": x_adv_all, "clean_subset": sub_x, "y_subset": sub_y,
+            "mean_l2_perturbation": mean_l2, "max_iter": int(max_iter),
+            "eps": (float(eps) if eps is not None else None)}
 
 
 def generate_random_noise_control(x_clean: np.ndarray, eps_list, mutable_mask: np.ndarray,

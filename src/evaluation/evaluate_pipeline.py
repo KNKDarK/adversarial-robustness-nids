@@ -108,7 +108,7 @@ def _prepare_single_packet(raw_numeric, raw_categorical, scaler, encoder):
 def benchmark_end_to_end_latency(model, raw_numeric: np.ndarray, raw_categorical: np.ndarray,
                                  scaler, encoder, mutable_mask: np.ndarray, sanitizer=None,
                                  warmup_runs: int = 50, measured_runs: int = 1000,
-                                 num_threads: int = 1) -> dict:
+                                 num_threads: int = 1, preprocessor=None) -> dict:
     """
     Honest per-packet benchmark of the deployed inference path.
 
@@ -128,7 +128,12 @@ def benchmark_end_to_end_latency(model, raw_numeric: np.ndarray, raw_categorical
         raise ValueError("No raw packets available for the latency benchmark")
 
     def run_one(i: int):
-        x = _prepare_single_packet(raw_numeric[i], raw_categorical[i], scaler, encoder)
+        if preprocessor is None:
+            x = _prepare_single_packet(raw_numeric[i], raw_categorical[i], scaler, encoder)
+        else:
+            # Vectorised (numpy) path: precomputed scaler statistics + one-hot lookup.
+            x = np.asarray(preprocessor.transform(raw_numeric[i], raw_categorical[i]),
+                           dtype=np.float32)[None, :]
         if sanitizer is not None:
             x = sanitizer.sanitize_np(x, mutable_mask)
         with torch.no_grad():
@@ -153,6 +158,7 @@ def benchmark_end_to_end_latency(model, raw_numeric: np.ndarray, raw_categorical
 
     return {
         "path": "preprocessing_transform+%smodel_forward" % ("sanitizer+" if sanitizer is not None else ""),
+        "preprocessing_path": "sklearn_per_packet" if preprocessor is None else "fast_numpy",
         "includes_sanitizer": bool(sanitizer is not None),
         "num_threads": int(num_threads),
         "warmup_runs": int(warmup_runs),

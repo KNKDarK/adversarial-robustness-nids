@@ -15,6 +15,7 @@ import json
 import joblib
 import numpy as np
 import pandas as pd
+import torch
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import MinMaxScaler, OneHotEncoder
 
@@ -147,6 +148,178 @@ def build_mutable_mask(feature_names, n_features: int) -> np.ndarray:
     return mutable_mask
 
 
+# ---------------------------------------------------------------------------
+# Packet-realisability model
+# ---------------------------------------------------------------------------
+# Scaled feature values are not automatically values a packet can actually carry.
+# Byte/count fields are integers in raw units; rate fields live in [0, 1]; binary
+# flags are 0/1. `RealisabilityProjection` maps a scaled feature vector onto that
+# set, so a perturbation corresponds to a feature vector some packet could carry
+# (not yet a padded/checksummed packet, but no longer an arbitrary real number).
+INTEGER_FIELDS = [
+    "duration", "src_bytes", "dst_bytes", "wrong_fragment", "urgent", "hot",
+    "num_failed_logins", "num_compromised", "num_root", "num_file_creations",
+    "num_shells", "num_access_files", "num_outbound_cmds", "count", "srv_count",
+    "dst_host_count", "dst_host_srv_count",
+]
+RATE_FIELDS = [
+    "serror_rate", "srv_serror_rate", "rerror_rate", "srv_rerror_rate",
+    "same_srv_rate", "diff_srv_rate", "srv_diff_host_rate",
+    "dst_host_same_srv_rate", "dst_host_diff_srv_rate",
+    "dst_host_same_src_port_rate", "dst_host_srv_diff_host_rate",
+    "dst_host_serror_rate", "dst_host_srv_serror_rate", "dst_host_rerror_rate",
+    "dst_host_srv_rerror_rate",
+]
+BINARY_FIELDS = ["land", "logged_in", "root_shell", "su_attempted", "is_host_login", "is_guest_login"]
+
+FIELD_INT = "int"
+FIELD_RATE = "rate"
+FIELD_BINARY = "binary"
+FIELD_ONEHOT = "onehot"
+
+
+def build_field_kinds(feature_names) -> np.ndarray:
+    """Per-feature value domain: integer count, rate in [0,1], binary flag or one-hot."""
+    kinds = np.array(
+        [FIELD_INT if f in INTEGER_FIELDS else
+         FIELD_RATE if f in RATE_FIELDS else
+         FIELD_BINARY if f in BINARY_FIELDS else
+         FIELD_ONEHOT for f in feature_names],
+        dtype="<U8",
+    )
+    return kinds
+
+
+class RealisabilityProjection:
+    """
+    Project scaled features onto packet-valid field values.
+
+    - integer fields: invert the scaler, round to the nearest non-negative integer,
+      re-apply the scaler;
+    - rate fields: clip to [0, 1];
+    - everything else is left to the caller's traffic-constraint projection
+      (immutable features are restored to their clean values there).
+    """
+
+    def __init__(self, feature_names, mutable_mask, scaler):
+        self.feature_names = list(feature_names)
+        self.kinds = build_field_kinds(self.feature_names)
+        self.mutable_mask = np.asarray(mutable_mask)
+        num = len(NUMERICAL_COLS)
+        self.min_ = np.asarray(scaler.data_min_, dtype=np.float64)
+        self.range_ = np.asarray(scaler.data_max_, dtype=np.float64) - self.min_
+        self.max_ = self.min_ + self.range_
+        self.range_safe_ = np.where(self.range_ > 0, self.range_, 1.0)
+
+        int_idx = np.where((self.kinds[:num] == FIELD_INT))[0]
+        rate_idx = np.where((self.kinds[:num] == FIELD_RATE))[0]
+        self.int_idx = int_idx[self.mutable_mask[int_idx] == 1]
+        self.rate_idx = rate_idx[self.mutable_mask[rate_idx] == 1]
+        # Integer domain per field: [ceil(min), floor(max)] in raw units. For real
+        # NSL-KDD count fields the fitted min/max are already integers, so this is
+        # the identity; the ceil/floor keeps the projection exact for any scaler.
+        self.int_lo = np.ceil(self.min_[self.int_idx])
+        self.int_hi = np.maximum(self.int_lo, np.floor(self.max_[self.int_idx]))
+        self._tables = {}
+
+    def project_np(self, x: np.ndarray) -> np.ndarray:
+        out = np.array(x, dtype=np.float64, copy=True)
+        if len(self.int_idx):
+            raw = self.min_[self.int_idx] + out[:, self.int_idx] * self.range_[self.int_idx]
+            raw = np.clip(np.round(raw), self.int_lo, self.int_hi)
+            out[:, self.int_idx] = (raw - self.min_[self.int_idx]) / self.range_safe_[self.int_idx]
+        if len(self.rate_idx):
+            out[:, self.rate_idx] = np.clip(out[:, self.rate_idx], 0.0, 1.0)
+        # Rounding can push a value one raw unit above the fitted maximum; the
+        # feature domain stays [0, 1] (clamping is exact for integer fields, whose
+        # fitted maximum is itself an integer count).
+        return np.clip(out, 0.0, 1.0)
+
+    def torch_project(self, x):
+        """Tensor version of `project_np` (tables cached per device)."""
+        key = str(x.device)
+        if key not in self._tables:
+            self._tables[key] = self.torch_tables(x.device)
+        return self._project_torch_with(x, *self._tables[key])
+
+    def _project_torch_with(self, x, min_t, range_t, range_safe_t, int_idx_t, rate_idx_t,
+                           int_lo_t, int_hi_t):
+        """Tensor version; tensors are precomputed by `torch_tables(device)`."""
+        out = x
+        if int_idx_t.numel():
+            raw = min_t[int_idx_t] + out[:, int_idx_t] * range_t[int_idx_t]
+            raw = torch.clamp(torch.round(raw), min=int_lo_t, max=int_hi_t)
+            out = out.clone()
+            out[:, int_idx_t] = (raw - min_t[int_idx_t]) / range_safe_t[int_idx_t]
+        if rate_idx_t.numel():
+            out = out.clone()
+            out[:, rate_idx_t] = torch.clamp(out[:, rate_idx_t], 0.0, 1.0)
+        return torch.clamp(out, 0.0, 1.0)
+
+    def torch_tables(self, device):
+        min_t = torch.as_tensor(self.min_, dtype=torch.float32, device=device)
+        range_t = torch.as_tensor(self.range_, dtype=torch.float32, device=device)
+        range_safe_t = torch.as_tensor(self.range_safe_, dtype=torch.float32, device=device)
+        int_idx_t = torch.as_tensor(self.int_idx, dtype=torch.long, device=device)
+        rate_idx_t = torch.as_tensor(self.rate_idx, dtype=torch.long, device=device)
+        int_lo_t = torch.as_tensor(self.int_lo, dtype=torch.float32, device=device)
+        int_hi_t = torch.as_tensor(self.int_hi, dtype=torch.float32, device=device)
+        return min_t, range_t, range_safe_t, int_idx_t, rate_idx_t, int_lo_t, int_hi_t
+
+    def integer_violations(self, x: np.ndarray, atol: float = 1e-4) -> int:
+        """
+        Number of integer-field entries that are not integers in raw units.
+
+        The test is done in scaled units (tolerance `atol` of a feature range) to stay
+        meaningful for float32 arrays and for fields whose raw range is ~1e9.
+        """
+        if not len(self.int_idx):
+            return 0
+        x = np.asarray(x, dtype=np.float64)[:, self.int_idx]
+        raw = self.min_[self.int_idx] + x * self.range_safe_[self.int_idx]
+        # Relative tolerance: `atol` of a raw feature range.
+        frac = np.abs(raw - np.round(raw)) / self.range_safe_[self.int_idx]
+        return int(np.sum(frac > atol))
+
+
+class FastPacketPreprocessor:
+    """
+    Vectorised, dependency-light equivalent of `transform_features` for online use.
+
+    `transform_features` calls scikit-learn per packet, whose per-call validation
+    overhead dominates an inline NIDS budget. This class precomputes the scaler
+    statistics and the one-hot category lookup once and reproduces the exact same
+    output (verified in tests/test_preprocessing.py).
+    """
+
+    def __init__(self, scaler, encoder):
+        self.min_ = np.asarray(scaler.data_min_, dtype=np.float64)
+        self.range_ = np.asarray(scaler.data_max_, dtype=np.float64) - self.min_
+        self.range_safe_ = np.where(self.range_ > 0, self.range_, 1.0)
+        self.categories = [list(c) for c in encoder.categories_]
+        self.lookup = [{value: i for i, value in enumerate(cats)} for cats in self.categories]
+        sizes = [len(c) for c in self.categories]
+        self.offsets = np.concatenate([[0], np.cumsum(sizes)[:-1]]).astype(int)
+        self.n_numeric = len(self.min_)
+        self.n_features = self.n_numeric + int(np.sum(sizes))
+
+    def transform(self, numeric: np.ndarray, categorical: np.ndarray) -> np.ndarray:
+        numeric = np.asarray(numeric, dtype=np.float64)
+        single = numeric.ndim == 1
+        if single:
+            numeric = numeric.reshape(1, -1)
+            categorical = np.asarray(categorical).reshape(1, -1)
+        scaled = np.clip((numeric - self.min_) / self.range_safe_, 0.0, 1.0)
+        onehot = np.zeros((len(numeric), self.n_features - self.n_numeric), dtype=np.float64)
+        for col, (lookup, offset) in enumerate(zip(self.lookup, self.offsets)):
+            for row, value in enumerate(categorical[:, col]):
+                idx = lookup.get(str(value))
+                if idx is not None:
+                    onehot[row, offset + idx] = 1.0
+        out = np.hstack([scaled, onehot]).astype(np.float32)
+        return out[0] if single else out
+
+
 def transform_features(df: pd.DataFrame, scaler: MinMaxScaler, encoder: OneHotEncoder):
     """Apply the fitted scaler/encoder to a raw dataframe and return float32 features."""
     # NumPy inputs (not DataFrames) keep the per-packet transform free of pandas
@@ -233,6 +406,8 @@ def preprocess_nsl_kdd(train_path: str, test_path: str, output_dir: str,
     np.save(os.path.join(output_dir, "y_val_multi.npy"), y_val_multi)
     np.save(os.path.join(output_dir, "y_test_multi.npy"), y_test_multi)
     np.save(os.path.join(output_dir, "mutable_mask.npy"), mutable_mask)
+    field_kinds = build_field_kinds(all_feature_names)
+    np.save(os.path.join(output_dir, "field_kinds.npy"), field_kinds)
 
     # Raw (unscaled) test rows keep the preprocessing transform benchmarkable
     # per-packet without re-reading the CSV.
@@ -256,6 +431,10 @@ def preprocess_nsl_kdd(train_path: str, test_path: str, output_dir: str,
         "features_total": int(X_train.shape[1]),
         "features_mutable": int(mutable_mask.sum()),
         "features_immutable": int((1 - mutable_mask).sum()),
+        "integer_fields": int(np.sum(field_kinds == FIELD_INT)),
+        "rate_fields": int(np.sum(field_kinds == FIELD_RATE)),
+        "binary_fields": int(np.sum(field_kinds == FIELD_BINARY)),
+        "onehot_fields": int(np.sum(field_kinds == FIELD_ONEHOT)),
         "scaler_fit_samples": int(len(df_train)),
         "train_attack_fraction": float(y_train_bin.mean()),
         "val_attack_fraction": float(y_val_bin.mean()),
@@ -287,6 +466,7 @@ def load_processed(processed_dir: str):
         "y_val": "y_val_bin.npy",
         "y_test": "y_test_bin.npy",
         "mutable_mask": "mutable_mask.npy",
+        "field_kinds": "field_kinds.npy",
     }
     data = {key: np.load(os.path.join(processed_dir, fname)) for key, fname in names.items()}
     return data

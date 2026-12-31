@@ -69,7 +69,11 @@ def evaluate_torch_model(model, loader, device):
     }
 
 
-def train_torch_model(model, train_loader, val_loader, device, epochs=10, lr=1e-3):
+def train_torch_model(model, train_loader, val_loader, device, epochs=10, lr=1e-3, grad_clip=None):
+    """
+    Train a torch model. `grad_clip` (max L2 norm) stabilises recurrent models,
+    whose training was seed-sensitive without it.
+    """
     model.to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=1e-5)
     criterion = nn.CrossEntropyLoss()
@@ -83,6 +87,8 @@ def train_torch_model(model, train_loader, val_loader, device, epochs=10, lr=1e-
             out = model(x_b)
             loss = criterion(out, y_b)
             loss.backward()
+            if grad_clip is not None:
+                torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
             optimizer.step()
             running_loss += loss.item() * len(y_b)
             

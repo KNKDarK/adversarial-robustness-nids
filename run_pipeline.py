@@ -26,6 +26,7 @@ Usage:
 
 import argparse
 import datetime
+import gc
 import json
 import os
 import sys
@@ -40,7 +41,13 @@ from torch.utils.data import TensorDataset, DataLoader
 sys.path.append(os.path.abspath(os.path.dirname(__file__)))
 
 from src.utils.seeding import set_seed, torch_generator
-from src.preprocessing.nsl_kdd import preprocess_nsl_kdd, load_processed, PREPROCESSING_PROTOCOL
+from src.preprocessing.nsl_kdd import (
+    preprocess_nsl_kdd,
+    load_processed,
+    RealisabilityProjection,
+    FastPacketPreprocessor,
+    PREPROCESSING_PROTOCOL,
+)
 from src.models.architectures import get_random_forest, DNNModel, CNN1DModel, LSTMModel
 from src.models.train_baseline import train_torch_model
 from src.attacks.generate_attacks import (
@@ -48,6 +55,7 @@ from src.attacks.generate_attacks import (
     generate_fgsm_attacks,
     generate_pgd_attacks,
     generate_cw_attacks,
+    generate_cw_l2_inloop,
     generate_random_noise_control,
     train_and_generate_gradient_generator,
     TARGET_CLASS_NORMAL,
@@ -75,15 +83,23 @@ FGSM_EPSILONS = [0.01, 0.05, 0.10, 0.20]
 PGD_EPSILONS = [0.05, 0.10]
 PGD_STEPS = 10
 NOISE_EPSILONS = [0.05, 0.10]
+REALISABLE_PGD_EPSILONS = [0.05, 0.10]
+EOT_EPS = 0.10
+EOT_SAMPLES = 5
 CW_SAMPLE_SIZE = 200
 CW_MAX_ITER = 10
+CW_INLOOP_ITERS = 100
+CW_INLOOP_EPS = None      # classic C&W: only the [0, 1] feature box (+ immutable/realisable)
+CW_INLOOP_LR = 0.1
+CW_INLOOP_C = 10.0
 GENERATOR_EPOCHS = 8
 ADVERSARIAL_TRAINING_EPSILONS = [0.01, 0.05, 0.10]
 ADV_TRAIN_SIZE = 12000
 SANITIZER_STEP = 0.05
 EPOCHS_DNN = 8
 EPOCHS_CNN = 6
-EPOCHS_LSTM = 2
+EPOCHS_LSTM = 4
+LSTM_BATCH = 256        # smaller batch keeps the 122-step recurrence within CPU RAM
 DISTILL_EPOCHS = 6
 LATENCY_WARMUP = 50
 LATENCY_RUNS = 1000
@@ -104,9 +120,15 @@ def config_dict() -> dict:
         "fgsm_epsilons": FGSM_EPSILONS,
         "pgd_epsilons": PGD_EPSILONS,
         "pgd_steps": PGD_STEPS,
+        "realisable_pgd_epsilons": REALISABLE_PGD_EPSILONS,
+        "eot_pgd": {"eps": EOT_EPS, "samples": EOT_SAMPLES},
         "random_noise_sigmas": NOISE_EPSILONS,
         "cw_sample_size": CW_SAMPLE_SIZE,
         "cw_max_iter": CW_MAX_ITER,
+        "cw_inloop": {"iters": CW_INLOOP_ITERS, "eps": CW_INLOOP_EPS,
+                      "lr": CW_INLOOP_LR, "c": CW_INLOOP_C, "loss": "margin_l2"},
+        "lstm_grad_clip": 1.0,
+        "lstm_batch_size": LSTM_BATCH,
         "gradient_generator_epochs": GENERATOR_EPOCHS,
         "adversarial_training_epsilons": ADVERSARIAL_TRAINING_EPSILONS,
         "adversarial_training_size": ADV_TRAIN_SIZE,
@@ -146,11 +168,15 @@ def make_loader(X: np.ndarray, y: np.ndarray, batch_size: int, shuffle: bool, se
                       generator=torch_generator(seed) if shuffle else None)
 
 
-def build_attack_metadata(eps=None, max_iter=None, attack_source="undefended") -> dict:
+def build_attack_metadata(eps=None, max_iter=None, attack_source="undefended", realisable=False,
+                          eot_samples=1, in_loop_projection=True) -> dict:
     meta = {
         "attack_targeted": True,
         "target_class": TARGET_CLASS_NORMAL,
         "attack_source": attack_source,
+        "realisable": bool(realisable),
+        "eot_samples": int(eot_samples),
+        "in_loop_projection": bool(in_loop_projection),
     }
     if eps is not None:
         meta["eps"] = float(eps)
@@ -160,28 +186,18 @@ def build_attack_metadata(eps=None, max_iter=None, attack_source="undefended") -
 
 
 def attack_name_parts(name: str):
-    """('fgsm_eps_0.05' | 'pgd_eps_0.1' | ...) -> (family, eps or None, iter or None)."""
+    """('fgsm_eps_0.05' | 'realisable_pgd_eps_0.1' | ...) -> (family, eps or None, iter or None)."""
     if name.startswith("fgsm_eps_"):
         return "fgsm", float(name.replace("fgsm_eps_", "")), None
+    if name.startswith("realisable_pgd_eps_"):
+        return "realisable_pgd", float(name.replace("realisable_pgd_eps_", "")), PGD_STEPS
+    if name.startswith("eot_pgd_eps_"):
+        return "eot_pgd", float(name.replace("eot_pgd_eps_", "")), PGD_STEPS
     if name.startswith("pgd_eps_"):
         return "pgd", float(name.replace("pgd_eps_", "")), PGD_STEPS
     if name.startswith("random_noise_sigma_"):
         return "random_noise", float(name.replace("random_noise_sigma_", "")), None
     return name, None, None
-
-
-class _SanitizedForward(nn.Module):
-    """Model wrapper with a BPDA input sanitizer (used for adaptive C&W)."""
-
-    def __init__(self, model: nn.Module, sanitizer: DefensiveInputSanitizer, mutable_mask: np.ndarray):
-        super().__init__()
-        self.model = model
-        self.sanitizer = sanitizer
-        self.register_buffer("mask", torch.as_tensor(np.asarray(mutable_mask), dtype=torch.float32))
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.sanitizer.sanitize_torch_bpda(x, self.mask.to(x.device))
-        return self.model(x)
 
 
 def maybe_load(path: str, meta_path: str, expected_meta: dict):
@@ -214,6 +230,9 @@ def run(seed: int = SEED, fast: bool = False, device: torch.device = None) -> di
     epochs = {"dnn": 1 if fast else EPOCHS_DNN, "cnn": 1 if fast else EPOCHS_CNN,
               "lstm": 1 if fast else EPOCHS_LSTM}
     cw_size = 50 if fast else CW_SAMPLE_SIZE
+    cw_inloop_iters = 10 if fast else CW_INLOOP_ITERS
+    cw_inloop_lr = CW_INLOOP_LR
+    cw_inloop_c = CW_INLOOP_C
     generator_epochs = 1 if fast else GENERATOR_EPOCHS
     distill_epochs = 1 if fast else DISTILL_EPOCHS
     latency_runs = 50 if fast else LATENCY_RUNS
@@ -236,6 +255,7 @@ def run(seed: int = SEED, fast: bool = False, device: torch.device = None) -> di
         "epochs": epochs,
         "adv_train_size": adv_train_size,
         "sanitizer_step": SANITIZER_STEP,
+        "lstm_batch_size": LSTM_BATCH,
     }
 
     # ------------------------------------------------------------------
@@ -257,6 +277,14 @@ def run(seed: int = SEED, fast: bool = False, device: torch.device = None) -> di
     input_dim = X_train.shape[1]
     scaler = joblib.load(os.path.join(PROCESSED_DIR, "scaler.joblib"))
     encoder = joblib.load(os.path.join(PROCESSED_DIR, "encoder.joblib"))
+    feature_names = joblib.load(os.path.join(PROCESSED_DIR, "feature_names.joblib"))
+    # Packet-realisability projection (integer byte/count fields, rates in [0, 1])
+    # and a vectorised preprocessing path for the line-rate benchmark.
+    realisable = RealisabilityProjection(feature_names, mutable_mask, scaler)
+    fast_preprocessor = FastPacketPreprocessor(scaler, encoder)
+    print(f"Realisability: {len(realisable.int_idx)} mutable integer fields, "
+          f"{len(realisable.rate_idx)} mutable rate fields; "
+          f"fast preprocessor features: {fast_preprocessor.n_features}")
     raw_numeric = np.load(os.path.join(PROCESSED_DIR, "X_test_raw_numeric.npy"))
     raw_categorical = np.load(os.path.join(PROCESSED_DIR, "X_test_raw_categorical.npy"))
     print(f"Train {X_train.shape} | Val {X_val.shape} | Test {X_test.shape} | "
@@ -289,7 +317,7 @@ def run(seed: int = SEED, fast: bool = False, device: torch.device = None) -> di
     }
 
     # Neural models
-    def train_or_load(name, model, epochs_n, batch_size=256):
+    def train_or_load(name, model, epochs_n, batch_size=256, grad_clip=None):
         path = os.path.join(run_models_dir, f"baseline_{name}.pt")
         meta_path = path + ".meta.json"
         if maybe_load(path, meta_path, expected_meta):
@@ -300,15 +328,18 @@ def run(seed: int = SEED, fast: bool = False, device: torch.device = None) -> di
         print(f"Training {name.upper()} ({epochs_n} epochs)...")
         set_seed(seed)
         loader = make_loader(X_train, y_train, batch_size=batch_size, shuffle=True, seed=seed)
-        model = train_torch_model(model, loader, None, device, epochs=epochs_n)
+        model = train_torch_model(model, loader, None, device, epochs=epochs_n, grad_clip=grad_clip)
         torch.save(model.state_dict(), path)
         save_meta(meta_path, expected_meta)
         return model
 
     dnn = train_or_load("dnn", DNNModel(input_dim=input_dim, num_classes=2), epochs["dnn"])
     cnn = train_or_load("cnn", CNN1DModel(input_dim=input_dim, num_classes=2), epochs["cnn"])
+    # Gradient clipping keeps the recurrent baseline stable across seeds.
     lstm = train_or_load("lstm", LSTMModel(input_dim=input_dim, hidden_dim=64, num_layers=1,
-                                           num_classes=2), epochs["lstm"], batch_size=512)
+                                           num_classes=2), epochs["lstm"], batch_size=LSTM_BATCH,
+                         grad_clip=1.0)
+    gc.collect()
 
     for name, model in (("DNN", dnn), ("CNN", cnn), ("LSTM", lstm)):
         clean_report[name] = {
@@ -335,7 +366,7 @@ def run(seed: int = SEED, fast: bool = False, device: torch.device = None) -> di
 
     sanitizer = DefensiveInputSanitizer(step_size=SANITIZER_STEP)
 
-    def generate_attacks_for(model, sanitizer_for_attack=None, note="undefended"):
+    def generate_attacks_for(model, sanitizer_for_attack=None, note="undefended", include_eot=False):
         transform = sanitizer_for_attack.as_torch_transform(mutable_mask, bpda=True) \
             if sanitizer_for_attack is not None else None
         fgsm = generate_fgsm_attacks(model, x_eval, y_eval, FGSM_EPSILONS, mutable_mask,
@@ -343,8 +374,27 @@ def run(seed: int = SEED, fast: bool = False, device: torch.device = None) -> di
         pgd = generate_pgd_attacks(model, x_eval, y_eval, PGD_EPSILONS, mutable_mask,
                                    device=device, max_iter=pgd_steps, input_transform=transform,
                                    seed=seed)
-        print(f"  generated {len(fgsm)} FGSM + {len(pgd)} PGD sets ({note})")
-        return {**fgsm, **pgd}
+        # Same attack, but every iterate is projected onto packet-valid field values
+        # (integer byte/count fields, rates in [0, 1]).
+        pgd_realisable = generate_pgd_attacks(model, x_eval, y_eval, REALISABLE_PGD_EPSILONS, mutable_mask,
+                                              device=device, max_iter=pgd_steps, input_transform=transform,
+                                              seed=seed, realisable=realisable)
+        out = {**fgsm, **pgd,
+               **{f"realisable_{k}": v for k, v in pgd_realisable.items()}}
+        n_extra = len(pgd_realisable)
+        if include_eot and sanitizer_for_attack is not None:
+            # Expectation-over-transformation through the quantiser: the attacker
+            # averages gradients over randomised (dithered) quantisations.
+            eot_transform = sanitizer_for_attack.as_torch_transform(mutable_mask, bpda=True, dither=True,
+                                                                    seed=seed)
+            eot = generate_pgd_attacks(model, x_eval, y_eval, [EOT_EPS], mutable_mask,
+                                       device=device, max_iter=pgd_steps,
+                                       input_transform=eot_transform, seed=seed,
+                                       eot_samples=EOT_SAMPLES)
+            out[f"eot_pgd_eps_{EOT_EPS}"] = eot[f"pgd_eps_{EOT_EPS}"]
+            n_extra += 1
+        print(f"  generated {len(fgsm)} FGSM + {len(pgd)} PGD + {n_extra} constrained/EOT sets ({note})")
+        return out
 
     def evaluate_attack_sets(model, attack_sets, y_true, clean_pred, attack_source,
                              sanitizer_for_eval=None, prefix=""):
@@ -355,7 +405,14 @@ def run(seed: int = SEED, fast: bool = False, device: torch.device = None) -> di
             family, eps, iters = attack_name_parts(name)
             name = f"{prefix}{name}"
             metrics = compute_evasion_metrics(y_true, clean_pred, adv_pred)
-            metrics.update(build_attack_metadata(eps=eps, max_iter=iters, attack_source=attack_source))
+            metrics.update(build_attack_metadata(
+                eps=eps, max_iter=iters, attack_source=attack_source,
+                realisable=family == "realisable_pgd",
+                eot_samples=EOT_SAMPLES if family == "eot_pgd" else 1,
+            ))
+            # Evidence for the realism claim: how many integer-field entries of the
+            # adversarial vector are not integers in raw units.
+            metrics["integer_field_violations"] = int(realisable.integer_violations(x_adv))
             metrics["attack_family"] = family
             out[name] = metrics
         return out
@@ -369,10 +426,21 @@ def run(seed: int = SEED, fast: bool = False, device: torch.device = None) -> di
     print("  random-noise control...")
     noise_control_np = generate_random_noise_control(x_eval, NOISE_EPSILONS, mutable_mask, seed=seed)
 
-    print(f"  targeted C&W L2 on {cw_size} samples...")
-    cw_dict = generate_cw_attacks(get_art_pytorch_classifier(dnn, input_dim=input_dim, num_classes=2),
-                                  x_eval, y_eval, mutable_mask, max_iter=CW_MAX_ITER,
-                                  sample_size=cw_size, target_class=TARGET_CLASS_NORMAL)
+    print(f"  targeted C&W L2 (ART, post-hoc projection) on {cw_size} samples...")
+    cw_art_dict = generate_cw_attacks(get_art_pytorch_classifier(dnn, input_dim=input_dim, num_classes=2),
+                                      x_eval, y_eval, mutable_mask, max_iter=CW_MAX_ITER,
+                                      sample_size=cw_size, target_class=TARGET_CLASS_NORMAL)
+    print(f"  targeted C&W L2 (in-loop projection) on {cw_size} samples...")
+    cw_dict = generate_cw_l2_inloop(dnn, x_eval, y_eval, mutable_mask, device=device,
+                                    max_iter=cw_inloop_iters, lr=cw_inloop_lr, c=cw_inloop_c,
+                                    eps=CW_INLOOP_EPS, sample_size=cw_size,
+                                    target_class=TARGET_CLASS_NORMAL, seed=seed)
+    print(f"  targeted C&W L2 (in-loop projection, packet-realisable) on {cw_size} samples...")
+    cw_real_dict = generate_cw_l2_inloop(dnn, x_eval, y_eval, mutable_mask, device=device,
+                                         max_iter=cw_inloop_iters, lr=cw_inloop_lr, c=cw_inloop_c,
+                                         eps=CW_INLOOP_EPS, sample_size=cw_size,
+                                         target_class=TARGET_CLASS_NORMAL, realisable=realisable,
+                                         seed=seed)
 
     print("  exploratory gradient-based generator...")
     gan_dict = train_and_generate_gradient_generator(dnn, x_eval_malicious, mutable_mask,
@@ -385,13 +453,36 @@ def run(seed: int = SEED, fast: bool = False, device: torch.device = None) -> di
     baseline_adv_results = evaluate_attack_sets(dnn, undefended_attacks, y_eval,
                                                 clean_pred_undefended, "undefended")
 
-    # C&W on its own subset (same clean predictions restricted to that subset)
+    # C&W: in-loop variant (primary) and the ART variant (comparison) on the same subset
     cw_clean_pred = clean_pred_undefended[:len(cw_dict["clean_subset"])]
-    cw_adv_pred = predict_labels(dnn, cw_dict["cw_l2"], device)
+    cw_adv_pred = predict_labels(dnn, cw_dict["cw_l2_inloop"], device)
     cw_metrics = compute_evasion_metrics(cw_dict["y_subset"], cw_clean_pred, cw_adv_pred)
-    cw_metrics.update(build_attack_metadata(max_iter=CW_MAX_ITER, attack_source="undefended"))
-    cw_metrics["attack_family"] = "cw_l2"
-    baseline_adv_results["cw_l2"] = cw_metrics
+    cw_metrics.update(build_attack_metadata(max_iter=cw_inloop_iters, attack_source="undefended",
+                                            in_loop_projection=True))
+    cw_metrics["attack_family"] = "cw_l2_inloop"
+    cw_metrics["mean_l2_perturbation"] = cw_dict["mean_l2_perturbation"]
+    cw_metrics["integer_field_violations"] = int(realisable.integer_violations(cw_dict["cw_l2_inloop"]))
+    baseline_adv_results["cw_l2_inloop"] = cw_metrics
+
+    cw_real_pred = predict_labels(dnn, cw_real_dict["cw_l2_inloop"], device)
+    real_metrics = compute_evasion_metrics(cw_real_dict["y_subset"], cw_clean_pred, cw_real_pred)
+    real_metrics.update(build_attack_metadata(max_iter=cw_inloop_iters, attack_source="undefended",
+                                              realisable=True, in_loop_projection=True))
+    real_metrics["attack_family"] = "cw_l2_inloop_realisable"
+    real_metrics["mean_l2_perturbation"] = cw_real_dict["mean_l2_perturbation"]
+    real_metrics["integer_field_violations"] = int(
+        realisable.integer_violations(cw_real_dict["cw_l2_inloop"]))
+    baseline_adv_results["cw_l2_inloop_realisable"] = real_metrics
+
+    art_clean_pred = clean_pred_undefended[:len(cw_art_dict["clean_subset"])]
+    art_adv_pred = predict_labels(dnn, cw_art_dict["cw_l2"], device)
+    art_metrics = compute_evasion_metrics(cw_art_dict["y_subset"], art_clean_pred, art_adv_pred)
+    art_metrics.update(build_attack_metadata(max_iter=CW_MAX_ITER, attack_source="undefended",
+                                             in_loop_projection=False))
+    art_metrics["attack_family"] = "cw_l2_art"
+    art_metrics["note"] = "IBM ART C&W with post-hoc constraint projection (kept for comparison)."
+    art_metrics["integer_field_violations"] = int(realisable.integer_violations(cw_art_dict["cw_l2"]))
+    baseline_adv_results["cw_l2_art"] = art_metrics
 
     # Exploratory generator on the malicious subset
     gen_clean_pred = clean_pred_undefended[malicious_mask_eval]
@@ -519,7 +610,8 @@ def run(seed: int = SEED, fast: bool = False, device: torch.device = None) -> di
                                            sanitizer_for_eval=eval_sanitizer, prefix="transfer_")
         # (b) FRESH adaptive attacks generated against THIS configuration
         adaptive_sets = generate_attacks_for(model, sanitizer_for_attack=eval_sanitizer,
-                                             note=f"adaptive on {name}")
+                                             note=f"adaptive on {name}",
+                                             include_eot=eval_sanitizer is not None)
         adaptive = evaluate_attack_sets(model, adaptive_sets, y_eval, clean_pred,
                                         attack_source="adaptive_on_defense",
                                         sanitizer_for_eval=eval_sanitizer, prefix="adaptive_")
@@ -533,28 +625,48 @@ def run(seed: int = SEED, fast: bool = False, device: torch.device = None) -> di
             "attacks": {**adaptive, **transferred},
         }
 
-        # Adaptive C&W and exploratory generator for the combined hybrid config (and
-        # for the sanitizer-only config, to show BPDA-aware optimisation).
-        if name in ("hybrid_at_sanitizer", "input_sanitizer"):
-            cw_source_model = model
-            cw_classifier = get_art_pytorch_classifier(
-                _SanitizedForward(cw_source_model, eval_sanitizer, mutable_mask)
-                if eval_sanitizer is not None else cw_source_model,
-                input_dim=input_dim, num_classes=2,
-            )
-            print(f"  targeted C&W L2 (adaptive, {cw_size} samples)...")
-            cw_adaptive = generate_cw_attacks(cw_classifier, x_eval, y_eval, mutable_mask,
-                                              max_iter=CW_MAX_ITER, sample_size=cw_size,
-                                              target_class=TARGET_CLASS_NORMAL)
-            cw_pred = predict_labels(model, cw_adaptive["cw_l2"], device, sanitizer=eval_sanitizer,
-                                     mutable_mask=mutable_mask)
-            cw_clean_pred = clean_pred[:len(cw_adaptive["clean_subset"])]
-            cw_metrics = compute_evasion_metrics(cw_adaptive["y_subset"], cw_clean_pred, cw_pred)
-            cw_metrics.update(build_attack_metadata(max_iter=CW_MAX_ITER,
-                                                    attack_source="adaptive_on_defense"))
-            cw_metrics["attack_family"] = "cw_l2"
-            entry["attacks"]["adaptive_cw_l2"] = cw_metrics
+        # Adaptive in-loop C&W for EVERY configuration (it is the strongest attack, so
+        # skipping it anywhere would flatter that defense). The exploratory generator is
+        # only retrained for the two sanitizer-based configs (cost, and it is not a claim).
+        cw_transform = (eval_sanitizer.as_torch_transform(mutable_mask, bpda=True, seed=seed)
+                        if eval_sanitizer is not None else None)
+        print(f"  targeted in-loop C&W L2 (adaptive, {cw_size} samples)...")
+        cw_adaptive = generate_cw_l2_inloop(model, x_eval, y_eval, mutable_mask, device=device,
+                                            max_iter=cw_inloop_iters, eps=CW_INLOOP_EPS,
+                                            sample_size=cw_size, target_class=TARGET_CLASS_NORMAL,
+                                            input_transform=cw_transform, seed=seed)
+        cw_pred = predict_labels(model, cw_adaptive["cw_l2_inloop"], device, sanitizer=eval_sanitizer,
+                                 mutable_mask=mutable_mask)
+        cw_clean_pred = clean_pred[:len(cw_adaptive["clean_subset"])]
+        cw_metrics = compute_evasion_metrics(cw_adaptive["y_subset"], cw_clean_pred, cw_pred)
+        cw_metrics.update(build_attack_metadata(max_iter=cw_inloop_iters,
+                                                attack_source="adaptive_on_defense",
+                                                in_loop_projection=True))
+        cw_metrics["attack_family"] = "cw_l2_inloop"
+        cw_metrics["mean_l2_perturbation"] = cw_adaptive["mean_l2_perturbation"]
+        cw_metrics["integer_field_violations"] = int(
+            realisable.integer_violations(cw_adaptive["cw_l2_inloop"]))
+        entry["attacks"]["adaptive_cw_l2_inloop"] = cw_metrics
 
+        cw_real = generate_cw_l2_inloop(model, x_eval, y_eval, mutable_mask, device=device,
+                                        max_iter=cw_inloop_iters, lr=cw_inloop_lr,
+                                        c=cw_inloop_c, eps=CW_INLOOP_EPS, sample_size=cw_size,
+                                        target_class=TARGET_CLASS_NORMAL,
+                                        input_transform=cw_transform, realisable=realisable,
+                                        seed=seed)
+        cw_real_pred = predict_labels(model, cw_real["cw_l2_inloop"], device,
+                                      sanitizer=eval_sanitizer, mutable_mask=mutable_mask)
+        cw_real_metrics = compute_evasion_metrics(cw_real["y_subset"], cw_clean_pred, cw_real_pred)
+        cw_real_metrics.update(build_attack_metadata(max_iter=cw_inloop_iters,
+                                                     attack_source="adaptive_on_defense",
+                                                     realisable=True, in_loop_projection=True))
+        cw_real_metrics["attack_family"] = "cw_l2_inloop_realisable"
+        cw_real_metrics["mean_l2_perturbation"] = cw_real["mean_l2_perturbation"]
+        cw_real_metrics["integer_field_violations"] = int(
+            realisable.integer_violations(cw_real["cw_l2_inloop"]))
+        entry["attacks"]["adaptive_cw_l2_inloop_realisable"] = cw_real_metrics
+
+        if name in ("hybrid_at_sanitizer", "input_sanitizer"):
             gen_model = train_and_generate_gradient_generator(model, x_eval_malicious, mutable_mask,
                                                               epochs=generator_epochs, device=device,
                                                               seed=seed)
@@ -615,14 +727,16 @@ def run(seed: int = SEED, fast: bool = False, device: torch.device = None) -> di
     # STEP 6: END-TO-END LATENCY (preprocessing -> sanitizer -> model)
     # ------------------------------------------------------------------
     print("\n>>> STEP 6: End-to-end CPU latency benchmark (single packet path)")
-    feasibility = {
-        "baseline_dnn": benchmark_end_to_end_latency(
+    feasibility = {}
+    for label, preproc in (("sklearn", None), ("fast", fast_preprocessor)):
+        feasibility[f"baseline_dnn_{label}_path"] = benchmark_end_to_end_latency(
             dnn, raw_numeric, raw_categorical, scaler, encoder, mutable_mask, sanitizer=None,
-            warmup_runs=LATENCY_WARMUP, measured_runs=latency_runs),
-        "hybrid_hybrid_at_sanitizer": benchmark_end_to_end_latency(
+            warmup_runs=LATENCY_WARMUP, measured_runs=latency_runs, preprocessor=preproc)
+        feasibility[f"hybrid_at_sanitizer_{label}_path"] = benchmark_end_to_end_latency(
             hybrid_model, raw_numeric, raw_categorical, scaler, encoder, mutable_mask,
-            sanitizer=sanitizer, warmup_runs=LATENCY_WARMUP, measured_runs=latency_runs),
-    }
+            sanitizer=sanitizer, warmup_runs=LATENCY_WARMUP, measured_runs=latency_runs,
+            preprocessor=preproc)
+
     for key, val in feasibility.items():
         print(f"  {key:<28} median {val['median_latency_ms']:.4f} ms | p95 {val['p95_latency_ms']:.4f} ms | "
               f"throughput {val['throughput_samples_per_sec']:.0f} samples/s")

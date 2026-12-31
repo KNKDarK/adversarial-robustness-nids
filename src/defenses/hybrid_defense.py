@@ -61,13 +61,33 @@ class DefensiveInputSanitizer:
         x_san[:, mutable_idx] = _RoundSTE.apply(x_san[:, mutable_idx], self.step_size)
         return torch.clamp(x_san, 0.0, 1.0)
 
-    def as_torch_transform(self, mutable_mask: np.ndarray, bpda: bool = True):
+    def sanitize_torch_eot(self, x: torch.Tensor, mutable_mask: torch.Tensor, generator=None) -> torch.Tensor:
+        """
+        Subtractive-dither quantiser for expectation-over-transformation (EOT).
+
+        The forward pass quantises (x + u) and subtracts the dither u, giving a
+        randomised transform whose expectation is close to the identity. Gradients
+        pass straight through (STE). Used by the attacker to estimate the expected
+        gradient through the deterministic quantiser evaluated at test time.
+        """
+        x_san = x.clone()
+        mutable_idx = (mutable_mask == 1).nonzero(as_tuple=True)[0]
+        u = (torch.rand((x.shape[0], len(mutable_idx)), generator=generator, device=x.device) - 0.5) * self.step_size
+        x_san[:, mutable_idx] = _RoundSTE.apply(x_san[:, mutable_idx] + u, self.step_size) - u
+        return torch.clamp(x_san, 0.0, 1.0)
+
+    def as_torch_transform(self, mutable_mask: np.ndarray, bpda: bool = True, dither: bool = False,
+                           seed: int = 42):
         """Return a callable usable as `input_transform` by the attack generators."""
         mask_t = torch.as_tensor(np.asarray(mutable_mask), dtype=torch.float32)
-        fn = self.sanitize_torch_bpda if bpda else self.sanitize_torch
+        generator = torch.Generator().manual_seed(int(seed))
 
         def transform(x: torch.Tensor) -> torch.Tensor:
-            return fn(x, mask_t.to(x.device))
+            mask = mask_t.to(x.device)
+            if dither:
+                return self.sanitize_torch_eot(x, mask, generator=generator)
+            fn = self.sanitize_torch_bpda if bpda else self.sanitize_torch
+            return fn(x, mask)
 
         return transform
 
