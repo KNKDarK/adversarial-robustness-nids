@@ -1,7 +1,6 @@
 """Constrained attacks must preserve the 90 immutable features bitwise."""
 
 import numpy as np
-import torch
 
 from src.attacks.generate_attacks import (
     apply_traffic_constraints,

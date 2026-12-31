@@ -34,7 +34,6 @@ import sys
 import joblib
 import numpy as np
 import torch
-import torch.nn as nn
 from torch.utils.data import TensorDataset, DataLoader
 
 # Project root on sys.path
@@ -86,7 +85,7 @@ NOISE_EPSILONS = [0.05, 0.10]
 REALISABLE_PGD_EPSILONS = [0.05, 0.10]
 EOT_EPS = 0.10
 EOT_SAMPLES = 5
-CW_SAMPLE_SIZE = 200
+CW_SAMPLE_SIZE = 600   # ~230 eligible attacks; keeps the C&W interval informative
 CW_MAX_ITER = 10
 CW_INLOOP_ITERS = 100
 CW_INLOOP_EPS = None      # classic C&W: only the [0, 1] feature box (+ immutable/realisable)
@@ -419,7 +418,6 @@ def run(seed: int = SEED, fast: bool = False, device: torch.device = None) -> di
 
     # Clean predictions on the evaluation subset
     clean_pred_undefended = predict_labels(dnn, x_eval, device)
-    clean_eval_metrics = compute_metrics(y_eval, clean_pred_undefended)
 
     undefended_attacks = generate_attacks_for(dnn)
 

@@ -222,6 +222,20 @@ class RealisabilityProjection:
         self.int_hi = np.maximum(self.int_lo, np.floor(self.max_[self.int_idx]))
         self._tables = {}
 
+    def decode_numeric(self, x: np.ndarray) -> np.ndarray:
+        """
+        Invert the scaler for the numeric block, returning raw field values.
+
+        This is the bridge between the 122-dimensional attack space and the KDD record
+        fields: `decode_numeric(adv)[:, i]` is the value field `i` would carry if the
+        perturbation were written back into a raw `KDDTest+`-style record. It does not
+        serialise packets (protocol/service/flag one-hots are handled by the encoder),
+        but it makes the realisability claim checkable.
+        """
+        num = len(self.min_)
+        cols = np.asarray(x, dtype=np.float64)[:, :num]
+        return cols * self.range_ + self.min_
+
     def project_np(self, x: np.ndarray) -> np.ndarray:
         out = np.array(x, dtype=np.float64, copy=True)
         if len(self.int_idx):

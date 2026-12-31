@@ -10,8 +10,6 @@ from src.attacks.generate_attacks import (
 )
 from src.models.architectures import DNNModel
 from src.preprocessing.nsl_kdd import (
-    COL_NAMES,
-    CATEGORICAL_COLS,
     NUMERICAL_COLS,
     RealisabilityProjection,
     build_field_kinds,
@@ -108,3 +106,24 @@ def test_eot_dither_keeps_gradient_flow():
     grad = torch.autograd.grad(loss, xb)[0]
     # the straight-through estimator must not produce an all-zero gradient
     assert torch.count_nonzero(grad).item() > 0
+
+def test_decode_numeric_maps_reproducible_raw_fields():
+    """The realisable attacks must decode to integral counters / bounded rates."""
+    from src.attacks.generate_attacks import generate_pgd_attacks
+
+    model, x, mask, projection = _fixture()
+    y = np.ones(N, dtype=np.int64)
+    out = generate_pgd_attacks(model, x, y, [EPS], mask, max_iter=6, batch_size=16,
+                               seed=0, realisable=projection)
+    raw = projection.decode_numeric(out[f"pgd_eps_{EPS}"])
+
+    assert raw.shape == (N, len(projection.min_))
+    counts = raw[:, projection.int_idx]
+    # Tolerance: the scaled features are float32, so a decoded raw value carries
+    # ~1e-5 raw-unit rounding error at ranges ~1e3 - far below one packet count.
+    assert np.all(np.abs(counts - np.round(counts)) <= 1e-3)
+    rates = raw[:, projection.rate_idx]
+    if len(projection.rate_idx):
+        lo = projection.min_[projection.rate_idx]
+        hi = projection.max_[projection.rate_idx]
+        assert np.all(rates >= lo - 1e-6) and np.all(rates <= hi + 1e-6)

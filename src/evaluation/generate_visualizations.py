@@ -6,6 +6,8 @@ Plots (all values read from results/seed_<seed>.json, nothing is invented):
 2. ASR comparison across defense configurations at a fixed attack setting.
 3. End-to-end latency (median / p95) against the 50 ms budget.
 4. Clean test performance across baseline models.
+5. ASR of every attack family (FGSM, PGD, realisable PGD, realisable C&W) across the
+   undefended model and every defense configuration.
 
 Usage:
     python src/evaluation/generate_visualizations.py --results results/seed_42.json
@@ -146,6 +148,57 @@ def plot_baseline_models(data, out_dir):
     return path
 
 
+ATTACK_FAMILIES = [
+    ("fgsm_eps_0.05", "FGSM ε=0.05"),
+    ("fgsm_eps_0.2", "FGSM ε=0.20"),
+    ("pgd_eps_0.1", "PGD ε=0.10"),
+    ("realisable_pgd_eps_0.1", "Realisable PGD ε=0.10"),
+    ("cw_l2_inloop_realisable", "C&W (realisable)"),
+]
+
+
+def plot_attack_families(data, out_dir):
+    """
+    ASR of every attack family across the undefended model and all defenses.
+
+    Undefended attacks are keyed without a prefix; each defense's own adaptive attacks
+    carry the `adaptive_` prefix. Missing combinations are skipped, never invented.
+    """
+    configs = ["undefended"] + list(data["step_5_defense_evaluation"])
+    series = {}
+    for key, label in ATTACK_FAMILIES:
+        values = []
+        for cfg in configs:
+            if cfg == "undefended":
+                m = data["step_3_and_4_baseline_adversarial"].get(key)
+            else:
+                m = data["step_5_defense_evaluation"][cfg]["attacks"].get("adaptive_" + key)
+            values.append(m["attack_success_rate_percent"] if m else None)
+        series[label] = values
+
+    fig, ax = plt.subplots(figsize=(11, 5), dpi=300)
+    n_cfg = len(configs)
+    width = 0.8 / n_cfg
+    colors = plt.cm.tab10.colors
+    for i, cfg in enumerate(configs):
+        vals = [series[label][i] if series[label][i] is not None else 0.0
+                for _, label in ATTACK_FAMILIES]
+        offsets = [x + (i - (n_cfg - 1) / 2) * width for x in range(len(ATTACK_FAMILIES))]
+        ax.bar(offsets, vals, width=width, label=cfg, color=colors[i % len(colors)])
+
+    ax.set_xticks(range(len(ATTACK_FAMILIES)))
+    ax.set_xticklabels([label for _, label in ATTACK_FAMILIES], fontsize=9)
+    ax.set_ylabel("ASR (%) on clean-detected attacks", fontsize=11)
+    ax.set_title("Attack success rate by attack family and defense configuration", fontsize=12,
+                 fontweight="bold")
+    ax.legend(frameon=True, fontsize=8, ncol=2)
+    fig.tight_layout()
+    path = os.path.join(out_dir, "attack_family_comparison.png")
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
 def generate_all_plots(results_json_path: str, output_dir: str):
     os.makedirs(output_dir, exist_ok=True)
     data = _load(results_json_path)
@@ -154,6 +207,7 @@ def generate_all_plots(results_json_path: str, output_dir: str):
         plot_asr_comparison(data, output_dir),
         plot_latency(data, output_dir),
         plot_baseline_models(data, output_dir),
+        plot_attack_families(data, output_dir),
     ]
     for p in paths:
         print(f"wrote {p}")

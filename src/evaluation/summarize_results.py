@@ -32,17 +32,42 @@ METRIC_KEYS = [
 ]
 
 
+BOOTSTRAP_RESAMPLES = 10000
+BOOTSTRAP_SEED = 0
+
+
+def _bootstrap_ci(values, n_resamples: int = BOOTSTRAP_RESAMPLES, seed: int = BOOTSTRAP_SEED):
+    """
+    95% percentile bootstrap CI of the mean over the available runs.
+
+    With n = 6 seeds this is a coarse interval and is reported as such; it is
+    deterministic (fixed RNG seed) so summary.json is reproducible.
+    """
+    values = np.asarray(values, dtype=float)
+    if len(values) < 2:
+        return None, None
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, len(values), size=(n_resamples, len(values)))
+    means = values[idx].mean(axis=1)
+    return float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))
+
+
 def _stat(values):
     values = [float(v) for v in values if v is not None]
     if not values:
         return None
-    return {
+    lo, hi = _bootstrap_ci(values)
+    stat = {
         "mean": float(np.mean(values)),
         "std": float(np.std(values, ddof=1)) if len(values) > 1 else 0.0,
         "min": float(np.min(values)),
         "max": float(np.max(values)),
         "n": len(values),
     }
+    if lo is not None:
+        stat["ci95_low"] = lo
+        stat["ci95_high"] = hi
+    return stat
 
 
 def _aggregate_metrics(runs_metrics):
@@ -137,12 +162,14 @@ def summarize(results_dir: str) -> dict:
     return summary
 
 
-def _fmt(stat, scale=100.0, digits=2):
+def _fmt(stat, scale=100.0, digits=2, ci=False):
     if stat is None:
         return "n/a"
-    if scale == 1.0:
-        return f"{stat['mean']:.{digits}f} ± {stat['std']:.{digits}f}"
-    return f"{stat['mean'] * scale:.{digits}f} ± {stat['std'] * scale:.{digits}f}"
+    k = 1.0 if scale == 1.0 else scale
+    text = f"{stat['mean'] * k:.{digits}f} ± {stat['std'] * k:.{digits}f}"
+    if ci and "ci95_low" in stat:
+        text += f" [{stat['ci95_low'] * k:.{digits}f}, {stat['ci95_high'] * k:.{digits}f}]"
+    return text
 
 
 def _write_markdown(summary: dict, path: str):
@@ -157,14 +184,17 @@ def _write_markdown(summary: dict, path: str):
         "",
         "## Clean performance (held-out test set)",
         "",
+        "Values are `mean ± std [95% bootstrap CI of the mean]`; the CI is coarse at n = 6 seeds.",
+        "",
         "| Model | Validation-split accuracy | Test accuracy | Test recall (attack TPR) | Test FPR | Test F1 |",
         "| :--- | :---: | :---: | :---: | :---: | :---: |",
     ]
     for model, splits in summary["clean"].items():
         val, test = splits["validation_split"], splits["test"]
         lines.append(
-            f"| {model} | {_fmt(val['accuracy'])}% | {_fmt(test['accuracy'])}% | "
-            f"{_fmt(test['recall'])}% | {_fmt(test['fpr'])}% | {_fmt(test['f1'], digits=4)} |"
+            f"| {model} | {_fmt(val['accuracy'], ci=True)}% | {_fmt(test['accuracy'], ci=True)}% | "
+            f"{_fmt(test['recall'], ci=True)}% | {_fmt(test['fpr'], ci=True)}% | "
+            f"{_fmt(test['f1'], digits=4)} |"
         )
 
     lines += [
@@ -182,7 +212,8 @@ def _write_markdown(summary: dict, path: str):
         ne = m.get("n_eligible", {})
         pair = f"{nf['mean']:.0f} / {ne['mean']:.0f}" if nf and ne else "n/a"
         lines.append(
-            f"| {name} | {_fmt(m['accuracy'])}% | {_fmt(m['attack_success_rate_percent'], scale=1.0)}% | "
+            f"| {name} | {_fmt(m['accuracy'])}% | "
+            f"{_fmt(m['attack_success_rate_percent'], scale=1.0, ci=True)}% | "
             f"{_fmt(m['fnr'])}% | {pair} |"
         )
 
