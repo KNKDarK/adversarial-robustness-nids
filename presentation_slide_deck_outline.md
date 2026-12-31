@@ -4,8 +4,8 @@
 **Presenter:** Capstone Project Team  
 **Focus:** 6-Step Methodology Pipeline, Adversarial Vulnerability, Adaptive Defense Evaluation, and End-to-End Feasibility
 
-> All numbers below come from the methodology-v1 runs (`results/seed_{42,43,44}.json`, aggregated in
-> `results/summary.json`). Values are mean ± std over three seeds unless a single run is named. If a
+> All numbers below come from the methodology-v1 runs (`results/seed_{42..47}.json`, aggregated in
+> `results/summary.json`). Values are mean ± std over six seeds unless a single run is named. If a
 > number here disagrees with `results/summary_tables.md`, the JSON wins.
 
 ---
@@ -14,11 +14,13 @@
 - **Title:** Adversarial Robustness of Deep Learning in Network Intrusion Detection
 - **Subtitle:** Targeted Evasion Attacks, Adaptive Defense Evaluation, and End-to-End CPU Feasibility
 - **Team Members & Supervisors:** [Names / Roll Numbers / Department]
-- **Key Takeaway:** Targeted, traffic-constrained perturbations flip up to **27.02 ± 1.93%** of the attacks
-  that the detector catches on clean input (FGSM ε=0.20) and up to **68.17 ± 10.90%** for C&W L2. The best
-  defense we could verify under an **adaptive** attacker (multi-ε adversarial training + input
-  quantisation) reduces that to **16.97 ± 3.41%** (FGSM ε=0.20) — a real but modest gain. Full-pipeline
-  inference costs **1.6–1.7 ms per packet (~600 packets/s)** on a 2-vCPU sandbox.
+- **Key Takeaway:** Targeted, traffic-constrained perturbations flip up to **25.88 ± 2.75%** of the attacks
+  that the detector catches on clean input (FGSM ε=0.20) and up to **99.52 ± 1.18%** for an in-loop C&W L2 —
+  **93.05 ± 3.85%** when the perturbation is forced to stay packet-realisable (integer counts, bounded
+  rates). The best defense we could verify under an **adaptive** attacker (multi-ε adversarial training +
+  input quantisation) reduces the ε-bounded ASR to **17.80 ± 2.73%** (FGSM ε=0.20) and **12.85 ± 2.88%**
+  (PGD ε=0.10) — a real but modest gain that vanishes under the minimum-distance attacker (92.93 ± 5.19%).
+  End-to-end inference costs **0.18–0.22 ms per packet (≈4,500–5,200 packets/s)** on the vectorised path.
 
 ---
 
@@ -26,8 +28,8 @@
 - **The Core Issue:** ML/DL models are increasingly deployed inside NIDS to protect critical infrastructure.
 - **The Blindspot:** Deep networks are vulnerable to gradient-based evasion: small feature perturbations
   that make malicious traffic look benign.
-- **Physical Traffic Constraints:** Perturbations must respect packet grammar; the 90 protocol/service/flag
-  features are held immutable during our attacks.
+- **Physical Traffic Constraints:** Perturbations must respect packet grammar: the 90 protocol/service/flag
+  features are held immutable, and the realisable attack variants keep counters integral and rates in range.
 - **Operational Reality:** A detector must run at line rate. We benchmark the whole per-packet path
   (transform → sanitizer → model) against a 50 ms budget and a 1,000 packets/s target.
 
@@ -36,8 +38,9 @@
 ### Slide 3: Technology Stack
 - **Environment:** CPython 3.11, pinned dependencies (`requirements.txt`), CPU-only.
 - **ML / DL core:** scikit-learn (Random Forest, preprocessing), PyTorch (DNN, 1D-CNN, LSTM).
-- **Adversarial generation:** custom PyTorch targeted FGSM/PGD with in-loop constraint projection,
-  IBM ART for targeted C&W L2, and a **gradient-based perturbation generator (exploratory, not a GAN)**.
+- **Adversarial generation:** custom PyTorch targeted FGSM/PGD with in-loop constraint *and* packet-
+  realisability projection (plus an EOT variant), a targeted in-loop C&W L2, IBM ART C&W kept for comparison,
+  and a **gradient-based perturbation generator (exploratory, not a GAN)**.
 - **Hardware target:** commodity x86 CPU, single-threaded inference measurement.
 
 ---
@@ -47,12 +50,12 @@
   1. **Step 1: Dataset preparation** — KDDTrain+ split into train/validation *before* fitting any
      transformer; KDDTest+ untouched as the disjoint test set.
   2. **Step 2: Baseline training** — RF, DNN, 1D-CNN, LSTM trained on the train portion only.
-  3. **Step 3: Targeted attack generation** — FGSM, PGD, C&W toward the Normal class, with the immutable
-     feature mask applied inside the optimisation loop.
+  3. **Step 3: Targeted attack generation** — FGSM, PGD, realisable PGD, EOT-PGD and in-loop C&W toward the
+     Normal class, with the feature mask (and packet-type constraints) applied inside the optimisation loop.
   4. **Step 4: Robustness evaluation** — conditional ASR (eligible set = attacks detected on clean input),
      legacy FNR reported separately.
-  5. **Step 5: Defense evaluation** — every defense attacked **fresh, adaptively** (BPDA through the
-     quantiser) and also with attacks transferred from the undefended model.
+  5. **Step 5: Defense evaluation** — every defense attacked **fresh, adaptively** (BPDA + EOT through the
+     quantiser, plus an unbounded C&W) and also with attacks transferred from the undefended model.
   6. **Step 6: End-to-end feasibility** — preprocessing → sanitizer → model, median/p95 latency and honest
      throughput.
 
@@ -66,16 +69,19 @@
   declared explicitly so the feature space does not depend on the split.
 - **Constraint mask:** 32 mutable statistical features, 90 immutable functional features. Constrained PGD
   keeps the immutable features **bitwise** identical to clean input (unit-tested).
+- **Packet realisability:** 17 of the mutable features are integer counters and 15 are rates/ratios; the
+  `realisable_*` attacks round counters in raw units and clip rates, leaving **0** integer-field violations
+  (unconstrained FGSM/PGD leave 10–15k).
 
 ---
 
 ### Slide 6: Step 2 — Baseline Models & Clean Parity
 - *Figure:* `results/plots/baseline_models_comparison.png`
 - **Validation split (never trained on):**
-  - Random Forest **99.78 ± 0.01%**
-  - DNN **99.46 ± 0.08%**
-  - 1D-CNN 98.56 ± 0.38%, LSTM 86.77 ± 6.55% (unstable across seeds)
-- **Disjoint `KDDTest+`:** RF 77.71 ± 0.61% | DNN **79.16 ± 0.37%** | CNN 72.57 ± 1.41% | LSTM 76.86 ± 4.73%.
+  - Random Forest **99.78 ± 0.02%**
+  - DNN **99.45 ± 0.06%**
+  - 1D-CNN 98.58 ± 0.31%, LSTM 92.78 ± 4.28% (still seed-sensitive)
+- **Disjoint `KDDTest+`:** RF 77.80 ± 1.05% | DNN **79.23 ± 1.31%** | CNN 73.13 ± 1.50% | LSTM 76.74 ± 6.12%.
 - *Context:* the 78–80% test accuracy reflects novel attack classes and concept drift in NSL-KDD; the ~99.5%
   validation figure is the "clean parity" number, and it is now genuinely held out.
 
@@ -84,11 +90,11 @@
 ### Slide 7: Steps 3 & 4 — Targeted Attacks & Vulnerability
 - *Figure:* `results/plots/accuracy_vs_epsilon.png`
 - **Undefended DNN, targeted toward Normal (conditional ASR):**
-  - FGSM ε=0.01 → 4.07 ± 0.97% | ε=0.05 → 10.34 ± 0.69% | ε=0.10 → 14.86 ± 0.90% | ε=0.20 → **27.02 ± 1.93%**
-  - PGD ε=0.10 (10 steps) → **15.57 ± 1.33%**
-  - C&W L2 (200-sample subset) → **68.17 ± 10.90%**
-- **Control:** Gaussian noise at σ=0.05 / 0.10 flips only 1.50 ± 0.40% / 1.99 ± 0.41% → the gradient attack is
-  doing real work, not just perturbing features.
+  - FGSM ε=0.01 → 3.53 ± 0.87% | ε=0.05 → 9.18 ± 1.87% | ε=0.10 → 14.44 ± 2.19% | ε=0.20 → **25.88 ± 2.75%**
+  - PGD ε=0.10 (10 steps) → **16.21 ± 1.80%**; packet-realisable PGD ε=0.10 → **15.40 ± 1.56%**
+  - C&W L2 in-loop (200-sample subset) → **99.52 ± 1.18%**; realisable → **93.05 ± 3.85%**
+- **Control:** Gaussian noise at σ=0.05 / 0.10 flips only 1.37 ± 0.46% / 1.68 ± 0.44% → the gradient attack is
+  doing real work, not just perturbing features (6.7–8.6× more effective).
 - **Caveat:** the old "accuracy collapse to 48%" figures came from *untargeted* attacks that break benign
   traffic too; targeted evasion is harder and gives smaller accuracy drops.
 
@@ -119,14 +125,14 @@
 ### Slide 10: Defense Performance (Adaptive vs Transferred)
 - *Figure:* `results/plots/attack_recovery_comparison.png`
 - **Adaptive ASR, hybrid (AT + sanitizer + T):**
-  - FGSM ε=0.05: 10.34% → **8.10 ± 2.69%**
-  - FGSM ε=0.20: 27.02% → **16.97 ± 3.41%**
-  - PGD ε=0.10: 15.57% → **12.73 ± 4.05%**
-  - C&W L2: 68.17% → **20.88 ± 4.02%**
-- **The trap:** the same hybrid looks far better under *transferred* attacks (3.73% / 6.61% / 5.32%). That
+  - FGSM ε=0.05: 9.18% → **7.48 ± 1.97%**
+  - FGSM ε=0.20: 25.88% → **17.80 ± 2.73%**
+  - PGD ε=0.10: 16.21% → **12.85 ± 2.88%** (EOT variant 12.75 ± 2.89%)
+  - Realisable in-loop C&W: 93.05% → **92.93 ± 5.19%** — no gain outside the ε-ball
+- **The trap:** the same hybrid looks far better under *transferred* attacks (3.45% / 6.47% / 5.25%). That
   gap is gradient masking, and it is what the previous version of this project reported as success.
-- Quantisation alone and temperature scaling alone change **nothing** adaptively (10.62% / 15.97% ≈ baseline).
-- Clean accuracy on the same subset: 79.17 ± 1.10% (undefended) vs 80.76 ± 1.70% (hybrid).
+- Quantisation alone and temperature scaling alone change **nothing** adaptively (9.44% / 16.21% ≈ baseline).
+- Clean accuracy on the same subset: 79.23 ± 1.31% (undefended) vs 80.45 ± 1.43% (hybrid).
 
 ---
 
@@ -134,24 +140,28 @@
 - *Figure:* `results/plots/realtime_feasibility_benchmark.png`
 - **Per-packet path** (scaler + one-hot + optional sanitizer + model forward), 50 warm-up + 1000 timed runs,
   `torch.set_num_threads(1)`:
-  - Baseline DNN: median **1.61 ms**, p95 **2.10 ms**, ~**647 samples/s**
-  - Hybrid: median **1.73 ms**, p95 **2.27 ms**, ~**602 samples/s**
-- **Verdict:** the 50 ms latency budget is met with a wide margin; the 1,000 pps target is **not** met on a
-  2-vCPU sandbox. The scikit-learn transform dominates; the model forward pass is a small fraction.
+  - Baseline DNN, scikit-learn transform: median **1.176 ms**, p95 1.441 ms, ~**827 samples/s**
+  - Baseline DNN, **vectorised fast path**: median **0.177 ms**, p95 0.263 ms, **5,228 ± 589 samples/s**
+  - Hybrid, vectorised fast path: median **0.217 ms**, p95 0.290 ms, **4,476 ± 678 samples/s**
+- **Verdict:** the 50 ms budget is met with two orders of magnitude to spare, and the 1,000 pps target is met
+  on the fast path (4.5–5.2×), while the scikit-learn transform alone caps the legacy path at ~0.8×.
 - The earlier "700k–1M PPS" claims timed only batched model forward passes and are withdrawn.
 
 ---
 
 ### Slide 12: Conclusion & Future Scope
 - **Conclusions:**
-  - Targeted, constraint-respecting attacks evade a meaningful share of detected traffic; C&W is strongest.
-  - Only adversarial training (alone or in the hybrid) reduces **adaptive** ASR, by ~15–40% relative.
+  - Targeted, constraint-respecting attacks evade a meaningful share of detected traffic; an in-loop C&W
+    evades essentially all of it (99.52%; 93.05% packet-realisable).
+  - Only adversarial training (alone or in the hybrid) reduces **adaptive** ASR, by ~25–31% relative and only
+    inside the ε-ball it was trained on; under the minimum-distance attacker every defense is at 90–99%.
   - Quantisation, temperature scaling and distillation provide no adaptive robustness — they only look good
     against transferred attacks.
-  - End-to-end latency is dominated by per-packet preprocessing, not by the model.
+  - End-to-end latency is dominated by per-packet preprocessing, not by the model (0.18 ms once vectorised).
 - **Future Scope:**
   - Prove packet-level feasibility (map perturbations back to real packet fields / PCAP replay).
   - Extend to multi-class detection and to UNSW-NB15 / CICIDS2017.
-  - Vectorised or precompiled preprocessing to reach line-rate throughput.
-  - Stronger adaptive attacks (EOT over quantisation, margin-based C&W) and more seeds.
+  - Wire-level (PCAP) realisation of the packet-realisable perturbations.
+  - Architecture change for the LSTM (feature embedding instead of a 122-step scalar sequence) to remove its
+    seed sensitivity; more seeds and bootstrap confidence intervals on the C&W subset.
 - **Q&A:** Thank You!
