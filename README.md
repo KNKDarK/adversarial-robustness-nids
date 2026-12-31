@@ -36,9 +36,10 @@ the most recent run and is not a source of reported numbers.
   but not used by the pipeline.
 - **No defense in this repository survives a strong adaptive attacker.** Under an L∞-bounded threat model
   the hybrid lowers ASR by ~1.2–1.45×; under a minimum-distance C&W attacker every defense is evaded at
-  91–100%. See [Failure Analysis](#failure-analysis-what-does-not-work-and-why).
-- **Latency is measured on a 2-vCPU cloud sandbox** (~0.18 ms/packet on the vectorised preprocessing path),
-  not on commodity router hardware.
+  89–95% (packet-realisable) and 93–100% (unconstrained). See
+  [Failure Analysis](#failure-analysis-what-does-not-work-and-why).
+- **Latency is measured on a 2-vCPU cloud sandbox** (~0.11 ms/packet on the vectorised preprocessing path)
+  and is machine-dependent, not line-rate hardware evidence.
 
 ---
 
@@ -56,8 +57,12 @@ pip install -r requirements.txt
 mkdir -p data/raw/nsl_kdd
 # place KDDTrain+.txt and KDDTest+.txt in data/raw/nsl_kdd/
 
-# 3. Full pipeline, six seeds + summary  (~4-9 min per seed on 2 CPU cores)
+# 3. Full pipeline, six seeds + summary  (~8-9 min per seed on 2 CPU cores)
 python run_pipeline.py --seeds 42 43 44 45 46 47 --summarize
+
+#    ...or the same via the Makefile (`make help` lists every target)
+make venv data      # create .venv, install pins, download NSL-KDD
+make seeds plots    # six-seed matrix + summary, then regenerate plots/tables
 
 # 4. Plots and tables
 python src/evaluation/generate_visualizations.py --results results/seed_42.json
@@ -113,7 +118,9 @@ into the L∞ ball around the clean input, restore the 90 immutable features bit
 realisable variants) round count fields and clip rate fields. `RealisabilityProjection`
 (`src/preprocessing/nsl_kdd.py`) maintains 17 mutable integer fields and 15 mutable rate fields for the
 current schema and reports `integer_field_violations` per attack (0 for every realisable attack in all
-six seeds).
+six seeds). `RealisabilityProjection.decode_numeric` inverts the scaler to raw KDD field values, so the
+claim is checkable field by field (`tests/test_realisability.py`); it is still a feature-level bridge, not
+a PCAP writer.
 
 ### ASR definition (corrected)
 
@@ -148,6 +155,12 @@ gradient-masking illusion. Clean and adversarial training halves are sanitised i
 Reproduced verbatim in [`results/summary_tables.md`](./results/summary_tables.md); full JSON in
 [`results/summary.json`](./results/summary.json). Per-seed files: `results/seed_{42..47}.json`.
 
+**Statistical reporting.** Every table shows `mean ± std` over the six seeds. `results/summary.json` (and the
+aggregated tables) additionally store a 95 % percentile **bootstrap CI of the mean** (`ci95_low`,
+`ci95_high`, 10,000 resamples, fixed RNG seed) for every metric. At n = 6 the interval is coarse and is
+reported as such rather than as a confidence claim; the C&W attacks use a 600-sample subset (≈231 eligible)
+so their interval stays informative.
+
 ### Clean performance
 
 | Model | Validation accuracy | Test accuracy | Test attack recall | Test FPR |
@@ -171,14 +184,14 @@ The LSTM remains the least stable baseline (see [Failure Analysis §4](#4-the-ls
 | PGD ε=0.10 (10 steps) | 74.35 ± 1.48% | 16.21 ± 1.80% | 43.46 ± 2.01% | ~14,000 |
 | **Realisable** PGD ε=0.05 | 76.50 ± 1.61% | 9.16 ± 1.78% | 38.72 ± 1.44% | **0** |
 | **Realisable** PGD ε=0.10 | 74.53 ± 1.56% | 15.40 ± 1.56% | 42.92 ± 1.91% | **0** |
-| C&W L2, in-loop (200-sample subset, ~78 eligible) | 43.83 ± 2.58% | **99.52 ± 1.18%** | 99.70 ± 0.73% | ~300 |
-| C&W L2, in-loop **+ realisable** | 46.25 ± 3.39% | **93.05 ± 3.85%** | 95.22 ± 2.68% | **0** |
-| C&W L2, ART (post-hoc projection, legacy) | 54.42 ± 3.94% | 71.26 ± 10.12% | 80.38 ± 6.56% | ~100 |
+| C&W L2, in-loop (600-sample subset, ~231 eligible) | 43.06 ± 2.12% | **99.75 ± 0.60%** | 99.85 ± 0.37% | ~920 |
+| C&W L2, in-loop **+ realisable** | 44.89 ± 2.57% | **94.62 ± 2.85%** | 96.32 ± 2.06% | **0** |
+| C&W L2, ART (post-hoc projection, legacy) | 53.83 ± 3.17% | 71.03 ± 8.66% | 80.48 ± 5.78% | ~385 |
 | Gaussian noise, σ=0.05 (**control**) | 74.40 ± 1.34% | 1.37 ± 0.46% | — | — |
 | Gaussian noise, σ=0.10 (**control**) | 70.87 ± 1.58% | 1.68 ± 0.44% | — | — |
 
 "Integer-field violations" counts, over the whole evaluated subset (2,500 rows × 17 mutable integer
-fields for the ε-attacks, 200 × 17 for the C&W attacks), how many entries are not integers in raw units
+fields for the ε-attacks, 600 × 17 for the C&W attacks), how many entries are not integers in raw units
 (`integer_field_violations` in the results JSON; the values above are the seed-42 counts). Only the
 realisable variants are guaranteed to be 0 by construction.
 
@@ -186,13 +199,15 @@ Two observations:
 
 1. **Gradient attacks are not generic noise.** At matching magnitude FGSM flips 6.7–8.6× more
    clean-detected attacks than Gaussian noise (ε=0.05: 9.18% vs 1.37%; ε=0.10: 14.44% vs 1.68%).
-2. **Realisability costs little.** Rounding count fields and clipping rates removes only ~0.3–0.8
-   percentage points of ASR for PGD (16.21% → 15.40% at ε=0.10) and ~6.5 points for C&W
-   (99.52% → 93.05%). The attack survives packet-level type constraints; the earlier in-loop C&W of
+2. **Realisability costs little.** Rounding count fields and clipping rates removes only ~0.8
+   percentage points of ASR for PGD (16.21% → 15.40% at ε=0.10) and ~5.1 points for C&W
+   (99.75% → 94.62%). The attack survives packet-level type constraints; the earlier in-loop C&W of
    this project (30 iterations, ε=0.1 cap) reached only 0.00–22% ASR and was badly under-optimised —
-   with 100 Adam steps at lr=0.1 in tanh space it evades essentially every eligible sample.
-   ART's C&W is 28 points weaker than the in-loop implementation on the same subset, because ART applies
-   the immutability mask only after optimisation.
+   with 100 Adam steps at lr=0.1 in tanh space it evades essentially every eligible sample (99.75%,
+   0.60 std).
+   ART's C&W is ~29 points weaker than the in-loop implementation on the same subset, because ART applies
+   the immutability mask only after optimisation and never enforces realisability (≈385 integer-field
+   violations remain, versus 0 for the realisable variant).
 
 ### Defense configurations under adaptive vs transferred attacks
 
@@ -201,28 +216,30 @@ Two observations:
 | none (undefended) | FGSM ε=0.05 | 9.18 ± 1.87% | — | 76.51 ± 1.62% |
 | none (undefended) | FGSM ε=0.20 | 25.88 ± 2.75% | — | 71.38 ± 1.51% |
 | none (undefended) | PGD ε=0.10 | 16.21 ± 1.80% | — | 74.35 ± 1.48% |
-| none (undefended) | C&W (in-loop, realisable) | 93.05 ± 3.85% | — | 46.25 ± 3.39% |
+| none (undefended) | C&W (in-loop, realisable) | 94.62 ± 2.85% | — | 44.89 ± 2.57% |
 | adversarial training | FGSM ε=0.05 | 8.13 ± 1.86% | 2.96 ± 1.16% | 77.51 ± 0.45% |
 | adversarial training | FGSM ε=0.20 | 17.66 ± 2.64% | 5.27 ± 1.81% | 74.30 ± 0.95% |
 | adversarial training | PGD ε=0.10 | 12.43 ± 1.94% | 4.79 ± 1.13% | 75.94 ± 0.62% |
-| adversarial training | C&W (in-loop, realisable) | **91.55 ± 4.09%** | — | 46.92 ± 2.15% |
+| adversarial training | C&W (in-loop, realisable) | **92.75 ± 3.52%** | — | 45.69 ± 1.39% |
 | input sanitizer | FGSM ε=0.05 | 9.44 ± 1.96% | 9.56 ± 1.87% | 76.52 ± 1.60% |
 | input sanitizer | PGD ε=0.10 | 16.55 ± 1.79% | 16.48 ± 1.84% | 74.35 ± 1.49% |
 | input sanitizer | EOT-PGD ε=0.10 | 16.23 ± 1.83% | — | 74.43 ± 1.49% |
-| input sanitizer | C&W (in-loop, realisable) | 93.01 ± 4.07% | — | 46.25 ± 3.42% |
+| input sanitizer | C&W (in-loop, realisable) | 94.40 ± 3.13% | — | 44.97 ± 2.68% |
 | temperature scaling | PGD ε=0.10 | 16.21 ± 1.80% | 16.21 ± 1.80% | 74.35 ± 1.48% |
-| temperature scaling | C&W (in-loop, realisable) | 93.05 ± 3.85% | — | 46.25 ± 3.39% |
+| temperature scaling | C&W (in-loop, realisable) | 94.62 ± 2.85% | — | 44.89 ± 2.57% |
 | distilled student | PGD ε=0.10 | 15.55 ± 2.66% | 14.34 ± 2.47% | 73.53 ± 1.63% |
-| distilled student | C&W (in-loop, realisable) | 89.86 ± 4.39% | — | 47.58 ± 2.92% |
+| distilled student | C&W (in-loop, realisable) | 89.42 ± 5.52% | — | 46.97 ± 2.59% |
 | **hybrid (AT + sanitizer + T)** | FGSM ε=0.05 | **7.48 ± 1.97%** | 3.45 ± 1.53% | 77.79 ± 1.29% |
 | **hybrid (AT + sanitizer + T)** | FGSM ε=0.20 | **17.80 ± 2.73%** | 6.47 ± 3.16% | 74.51 ± 1.33% |
 | **hybrid (AT + sanitizer + T)** | PGD ε=0.10 | **12.85 ± 2.88%** | 5.25 ± 1.11% | 75.95 ± 1.38% |
 | **hybrid (AT + sanitizer + T)** | EOT-PGD ε=0.10 | **12.75 ± 2.89%** | — | 75.99 ± 1.40% |
-| **hybrid (AT + sanitizer + T)** | C&W (in-loop, realisable) | **92.93 ± 5.19%** | — | 46.33 ± 3.93% |
+| **hybrid (AT + sanitizer + T)** | C&W (in-loop, realisable) | **94.31 ± 3.83%** | — | 45.08 ± 2.69% |
 
 Clean accuracy on the same subset: temperature scaling 79.29 ± 1.60%, input sanitizer 79.40 ± 1.52%,
 adversarial training 79.81 ± 0.52%, distilled student 80.14 ± 0.49%, hybrid 80.45 ± 1.43%
 (undefended 79.23 ± 1.31%).
+
+![Attack success rate by attack family and defense configuration](results/plots/attack_family_comparison.png)
 
 Reading:
 
@@ -231,26 +248,29 @@ Reading:
   PGD ε=0.10: 16.21% → 12.85%).
 - Quantisation and temperature scaling reduce **nothing** once the attacker sees through them; they only
   *look* effective under transferred attacks — exactly the trap the earlier version of this project fell into.
-- Under a minimum-distance attacker, **every** configuration is evaded at 90–99%: the hybrid's advantage
-  disappears (92.93% vs 93.05% undefended). Robustness claims in this repository are therefore
-  threat-model-bounded, not general.
+- Under a minimum-distance attacker, **every** configuration is evaded at 89–95%: the hybrid's advantage
+  disappears (94.31% vs 94.62% undefended, well inside one std). Robustness claims in this repository are
+  therefore threat-model-bounded, not general.
 
 ### End-to-end latency (single packet: preprocessing → sanitizer → model)
 
 | Configuration | Median | p95 | Throughput |
 | :--- | :---: | :---: | :---: |
-| Baseline DNN, scikit-learn preprocessing path | 1.176 ms | 1.441 ms | 827 ± 30 samples/s |
-| Hybrid, scikit-learn preprocessing path | 1.220 ms | 1.480 ms | 797 ± 29 samples/s |
-| Baseline DNN, **vectorised fast path** | **0.177 ms** | 0.263 ms | **5,228 ± 589 samples/s** |
-| Hybrid, **vectorised fast path** | **0.217 ms** | 0.290 ms | **4,476 ± 678 samples/s** |
+| Baseline DNN, scikit-learn preprocessing path | 0.973 ms | 1.305 ms | 994 ± 115 samples/s |
+| Hybrid, scikit-learn preprocessing path | 1.016 ms | 1.311 ms | 953 ± 63 samples/s |
+| Baseline DNN, **vectorised fast path** | **0.106 ms** | 0.180 ms | **8,446 ± 1,285 samples/s** |
+| Hybrid, **vectorised fast path** | **0.124 ms** | 0.187 ms | **7,497 ± 907 samples/s** |
 
 Measured with `torch.set_num_threads(1)`, 50 warm-up runs then 1000 timed single-packet runs, on a
 2-vCPU Xeon sandbox (the table shows the mean of the per-run medians; `results/summary.json` holds
-mean ± std). The per-packet `sklearn` transform dominates the scikit-learn path (~830 samples/s), which is
-why `FastPacketPreprocessor` re-implements the same scaler + one-hot transform with vectorised NumPy
-(parity to the `sklearn` transform is unit-tested). On the fast path the 1,000 pps target is met with a
-4.5–5.2× margin and the 50 ms budget by two orders of magnitude. The earlier "700k–1M PPS" figures only
-timed the batched model forward pass and remain withdrawn.
+mean ± std). The per-packet `sklearn` transform dominates the scikit-learn path, which is why
+`FastPacketPreprocessor` re-implements the same scaler + one-hot transform with vectorised NumPy (parity to
+the `sklearn` transform is unit-tested). On the fast path the 1,000 pps target is met with a 7.5–8.4×
+margin and the 50 ms budget by two orders of magnitude; the scikit-learn path is borderline (953–994
+samples/s, i.e. ≈1× the target). Latency is machine-dependent: an earlier sandbox measured 1.18 ms /
+827 samples/s for the same scikit-learn path and 0.18 ms / 5,228 samples/s for the fast path, with
+identical measurement settings. The earlier "700k–1M PPS" figures only timed the batched model forward
+pass and remain withdrawn.
 
 ---
 
@@ -300,8 +320,8 @@ robustness**, so its 0% entries are never read as defense success. It is kept fo
 Best-case improvement from the hybrid at FGSM ε=0.20 is 25.88% → 17.80% (≈31% relative), while clean
 accuracy on the same subset is unchanged-to-better (79.23 ± 1.31% undefended vs 80.45 ± 1.43% hybrid).
 At PGD ε=0.10 the improvement is 16.21% → 12.85%. But an attacker who is allowed to leave the ε-ball and
-minimise distance instead (C&W, no L∞ cap beyond `[0, 1]`) evades 92.93% of the hybrid's clean-detected
-attacks — statistically indistinguishable from the undefended model (93.05%). **Multi-ε adversarial
+minimise distance instead (C&W, no L∞ cap beyond `[0, 1]`) evades 94.31% of the hybrid's clean-detected
+attacks — statistically indistinguishable from the undefended model (94.62%). **Multi-ε adversarial
 training buys bounded-perturbation robustness only.**
 
 ### 4. The LSTM is still seed-sensitive
@@ -325,11 +345,12 @@ encoding, not evidence of robustness. Treated as a baseline only.
 
 ### 5. ART's C&W is weaker than an in-loop C&W
 
-On the same 200-sample subset the post-hoc ART C&W reaches 71.26 ± 10.12% ASR, while the in-loop
-implementation reaches 99.52 ± 1.18% (93.05 ± 3.85% once packet realisability is enforced). The difference
+On the same 600-sample subset the post-hoc ART C&W reaches 71.03 ± 8.66% ASR, while the in-loop
+implementation reaches 99.75 ± 0.60% (94.62 ± 2.85% once packet realisability is enforced). The difference
 is algorithmic, not noise: ART optimises unconstrained features and then masks the immutable ones, so a
-large part of its effort is discarded, whereas the in-loop attack is projected every step. Reported side by
-side so the magnitude of that methodological choice is visible.
+large part of its effort is discarded (and ≈385 integer-field violations survive), whereas the in-loop
+attack is projected every step. Reported side by side so the magnitude of that methodological choice is
+visible.
 
 ---
 
@@ -351,7 +372,9 @@ side so the magnitude of that methodological choice is visible.
 │       ├── summarize_results.py       # seed aggregation → summary.json / tables
 │       ├── evaluate_transferability.py# transferability heatmap from results JSON
 │       └── generate_visualizations.py # result plots from results JSON
-├── tests/                             # pytest suite (preprocessing, masking, realisability, metrics, seeds)
+├── tests/                             # pytest suite (preprocessing, masking, realisability, metrics,
+│                                      # seeds, aggregation/CI, results-schema contract)
+├── Makefile                           # venv / data / seeds / plots / test / verify targets
 ├── models_saved/                      # per-seed checkpoints (gitignored) + legacy checkpoints
 ├── results/                           # seed_*.json, summary.json, summary_tables.md, plots, latex
 ├── requirements.txt                   # pinned
@@ -371,11 +394,14 @@ side so the magnitude of that methodological choice is visible.
   reused only if its metadata matches exactly, so changing the protocol forces retraining.
 - Dependencies are pinned with `==` in `requirements.txt` (the unused `tensorflow`, `foolbox`,
   `torchvision` and `tqdm` entries were removed after verifying nothing imports them).
-- `pytest` (23 tests) covers: 122-dimensional leakage-free preprocessing, unit-interval scaling,
+- `pytest` (35 tests) covers: 122-dimensional leakage-free preprocessing, unit-interval scaling,
   fast-path/`sklearn` transform parity, immutable-feature preservation after constrained PGD/FGSM,
   the realisability projection (integer rounding, zero violations, eps-ball compliance, gradient flow
   through the dithered sanitizer), the conditional ASR (hand-computed 40/80 → 0.50) with FNR reported
-  separately, and seed-to-seed reproducibility of trained model predictions.
+  separately, seed-to-seed reproducibility of trained model predictions, the aggregation layer
+  (mean/std/bootstrap CI, missing values, Markdown/LaTeX rendering) and a contract test on the committed
+  results JSON (required keys, targeted attacks, zero integer violations for realisable attacks,
+  adaptive + transferred attack for every configuration).
 
 ## Citation & report
 

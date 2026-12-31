@@ -76,8 +76,8 @@ requested phase commits and messages on that branch instead of a new `improve/v1
 - **Verification:** `tests/test_masking.py` asserts bitwise-identical immutable features, `[0, 1]` bounds and
   the ε-ball after constrained PGD/FGSM; `tests/test_realisability.py` asserts the same plus the
   realisability projection.
-- **Quantified by the ART-vs-in-loop comparison (§1.15):** the post-hoc ART C&W reaches 71.26 ± 10.12% ASR,
-  the in-loop C&W 99.52 ± 1.18% on the same 200-sample subset.
+- **Quantified by the ART-vs-in-loop comparison (§1.15):** the post-hoc ART C&W reaches 71.03 ± 8.66% ASR,
+  the in-loop C&W 99.75 ± 0.60% on the same 600-sample subset.
 
 ### 1.6 Non-adaptive defense evaluation (gradient masking sold as robustness)
 - **Bug:** attacks were generated once against the undefended DNN and then evaluated on the sanitised /
@@ -129,11 +129,12 @@ requested phase commits and messages on that branch instead of a new `improve/v1
   runs, 1000 measured runs, `torch.set_num_threads(1)`, median/p95 and true throughput. In round 2 a
   vectorised preprocessing path (`FastPacketPreprocessor`) was added and both paths are benchmarked.
 - **Files:** `src/evaluation/evaluate_pipeline.py`, `src/preprocessing/nsl_kdd.py`, `run_pipeline.py`.
-- **Before → after:** 0.3450 ms / 705,168 PPS (model-only) → scikit-learn path median **1.176 ms**, p95
-  **1.441 ms**, **827 ± 30 samples/s**; fast path median **0.177 ms**, p95 **0.263 ms**,
-  **5,228 ± 589 samples/s** (baseline DNN). Hybrid: 1.220 ms / 797 ± 29 vs 0.217 ms / 4,476 ± 678.
-  The 1,000 pps target is now met (4.5–5.2×) on the fast path and still missed (~0.8×) on the scikit-learn
-  path; both are reported.
+- **Before → after:** 0.3450 ms / 705,168 PPS (model-only) → scikit-learn path median **0.973 ms**, p95
+  **1.305 ms**, **994 ± 115 samples/s**; fast path median **0.106 ms**, p95 **0.180 ms**,
+  **8,446 ± 1,285 samples/s** (baseline DNN). Hybrid: 1.016 ms / 953 ± 63 vs 0.124 ms / 7,497 ± 907.
+  The 1,000 pps target is met on the fast path (7.5–8.4×) and is borderline (≈1×) on the scikit-learn path.
+  Latency is machine-dependent: the previous sandbox measured 1.176 ms / 827 samples/s and 0.177 ms /
+  5,228 samples/s for the same code; both runs are kept in the record (§1.20).
 
 ### 1.11 Biased evaluation subset
 - **Bug:** `X_test[:2500]` took the first 2500 rows of KDDTest+, which are ordered by attack family.
@@ -184,8 +185,8 @@ reproducibility) and of `presentation_slide_deck_outline.md`. Claims corrected:
   comparison. Every defense configuration is now also attacked with it (previously only the sanitizer and
   hybrid were).
 - **Files:** `src/attacks/generate_attacks.py`, `run_pipeline.py`.
-- **Before → after (undefended, 200-sample subset, ≈78 eligible):** ART 71.26 ± 10.12% → in-loop
-  **99.52 ± 1.18%**; linear-search hsja-style tuning was 0–22% → 99.5%. Adaptive on the hybrid: 98.37 ± 1.41%.
+- **Before → after (undefended, 600-sample subset, ≈231 eligible):** ART 71.03 ± 8.66% → in-loop
+  **99.75 ± 0.60%**; the initial 30-step tuning reached only 0–22%. Adaptive on the hybrid: 98.40 ± 1.70%.
 - **Consequence:** no defense in the repository survives a minimum-distance attacker (see §1.16).
 
 ### 1.16 Defenses only help inside the ε-ball (round 2 finding)
@@ -193,9 +194,9 @@ reproducibility) and of `presentation_slide_deck_outline.md`. Claims corrected:
   temperature-scaled and distilled configurations were evaluated only with ε-bounded attacks, which
   flattered them).
 - **Files:** `run_pipeline.py`.
-- **Effect (adaptive ASR, realisable in-loop C&W):** undefended 93.05 ± 3.85%, adversarial training
-  91.55 ± 4.09%, sanitizer 93.01 ± 4.07%, temperature 93.05 ± 3.85%, distilled 89.86 ± 4.39%, hybrid
-  92.93 ± 5.19%. Under ε-bounded attacks the hybrid is the best configuration (FGSM ε=0.05: 7.48% vs 9.18%
+- **Effect (adaptive ASR, realisable in-loop C&W):** undefended 94.62 ± 2.85%, adversarial training
+  92.75 ± 3.52%, sanitizer 94.40 ± 3.13%, temperature 94.62 ± 2.85%, distilled 89.42 ± 5.52%, hybrid
+  94.31 ± 3.83%. Under ε-bounded attacks the hybrid is the best configuration (FGSM ε=0.05: 7.48% vs 9.18%
   undefended; ε=0.20: 17.80% vs 25.88%; PGD ε=0.10: 12.85% vs 16.21%). Both statements are now in the README.
 
 ### 1.17 Attacks were not packet-realisable (round 2)
@@ -209,7 +210,7 @@ reproducibility) and of `presentation_slide_deck_outline.md`. Claims corrected:
 - **Files:** `src/preprocessing/nsl_kdd.py`, `src/attacks/generate_attacks.py`, `run_pipeline.py`.
 - **Before → after:** 10,300–15,500 integer-field violations for unconstrained FGSM/PGD (of 2,500 × 17
   entries) → **0** for every realisable variant; ASR cost 16.21% → 15.40% (PGD ε=0.10) and
-  99.52% → 93.05% (C&W). The attack survives the constraint, so earlier feature-space numbers were not an
+  99.75% → 94.62% (C&W). The attack survives the constraint, so earlier feature-space numbers were not an
   artefact of fractional counts.
 
 ### 1.18 No EOT attack (round 2)
@@ -223,12 +224,49 @@ reproducibility) and of `presentation_slide_deck_outline.md`. Claims corrected:
 ### 1.19 Throughput and LSTM stability (round 2)
 - **Throughput:** `FastPacketPreprocessor` re-implements the fitted scaler + one-hot vocabularies in
   vectorised NumPy; parity with `transform_features` is unit-tested (`test_fast_preprocessor_matches_sklearn_transform`).
-  End-to-end: 827 ± 30 → **5,228 ± 589 samples/s** (baseline), 797 ± 29 → **4,476 ± 678 samples/s** (hybrid).
+  End-to-end: 994 ± 115 → **8,446 ± 1,285 samples/s** (baseline), 953 ± 63 → **7,497 ± 907 samples/s** (hybrid).
 - **LSTM:** 4 epochs (was 2) + gradient clipping at L2 norm 1.0 + batch 256 (memory). Validation accuracy
   86.77 ± 6.55% → **92.78 ± 4.28%**, test recall 69.41 ± 10.95% → 64.08 ± 13.34%, test FPR 13.30 ± 16.97% →
   6.53 ± 4.52%. Catastrophic runs are gone but per-seed variance remains (test recall 40.47–78.13%): the
   architecture, not the optimiser, is the limiting factor, and this is documented as such.
 - **Files:** `src/models/train_baseline.py`, `src/preprocessing/nsl_kdd.py`, `run_pipeline.py`.
+
+### 1.20 Statistical reporting: bootstrap confidence intervals (round 3)
+- **Gap:** every table reported mean ± std over six seeds, but with n = 6 the standard deviation alone is a
+  poor guide to how well the mean is pinned down, and two configurations could be compared only by eye.
+- **Fix:** `summarize_results._stat` now also stores a deterministic 95 % percentile bootstrap CI of the mean
+  (`ci95_low`, `ci95_high`, 10,000 resamples, fixed RNG seed) for every aggregated metric; the Markdown
+  tables print it for the clean and undefended-attack tables (wide tables stay mean ± std to remain
+  readable), and `results/summary.json` carries it for every key.
+- **Files:** `src/evaluation/summarize_results.py`, `tests/test_summarize.py`.
+- **Effect:** e.g. DNN test accuracy 79.23 ± 1.31 % [78.27, 80.25]; undefended realisable C&W ASR
+  94.62 ± 2.85 % [92.46, 96.55]; hybrid 94.31 ± 3.83 % [91.56, 97.08]. The hybrid-vs-undefended C&W difference (94.31 vs 94.62) is far inside
+  these intervals, which is exactly why the report calls it "no gain" rather than a small gain.
+
+### 1.21 C&W evaluation subset 200 → 600 samples (round 3)
+- **Gap:** the strongest attack was measured on 200 samples (≈78 eligible), so its interval dominated the
+  uncertainty of the whole study.
+- **Fix:** `CW_SAMPLE_SIZE = 600` (≈231 eligible; the subset is the seeded prefix of the evaluation subset,
+  so it remains reproducible). Cost: ≈3× the C&W runtime (≈15 s per configuration per seed).
+- **Files:** `run_pipeline.py`.
+- **Effect:** the undefended in-loop C&W interval narrows from 99.52 ± 1.18 to **99.75 ± 0.60**, and the
+  realisable variant from 93.05 ± 3.85 to **94.62 ± 2.85**. No other metric moved, which also re-verified
+  determinism of the attacks: FGSM/PGD/realisable-PGD/defense numbers are bitwise identical to the previous
+  six-seed run.
+
+### 1.22 Reproducibility tooling, extra figure and schema tests (round 3)
+- **Fix:** `Makefile` (`venv`, `data`, `pipeline`, `seeds`, `plots`, `test`, `verify`, `all`) documents and
+  automates the whole chain including the dataset download; `results/plots/attack_family_comparison.png`
+  plots ASR per attack family per configuration; `tests/test_summarize.py` (11 tests) covers the aggregation,
+  bootstrap CI and both table writers, plus a contract test on the committed `results/seed_42.json`
+  (required keys, targeted attacks, zero integer violations for realisable attacks, adaptive + transferred
+  attacks for every configuration). `RealisabilityProjection.decode_numeric` (with a test) maps an attacked
+  feature vector back to raw KDD field values so the realisability claim is checkable field by field.
+- **Files:** `Makefile`, `src/evaluation/generate_visualizations.py`, `src/preprocessing/nsl_kdd.py`,
+  `tests/test_summarize.py`, `tests/test_realisability.py`, `README.md`.
+- **Verification:** `pytest` → **35 passed**; a from-scratch rebuild of the whole six-seed matrix in a fresh
+  sandbox (new virtualenv, re-downloaded dataset, no cached checkpoints) reproduced every non-latency number
+  of the previous run bitwise.
 
 ---
 
@@ -237,15 +275,16 @@ reproducibility) and of `presentation_slide_deck_outline.md`. Claims corrected:
 1. **Packet-level realism.** Perturbations are projected onto packet-realisable *feature* values (integers,
    bounded rates, one-hots) but are still not serialised into bytes on the wire; proving they survive a
    parser and can be emitted by a TCP/IP stack is out of scope. Explicit limitation, no longer implied.
-2. **C&W subset size.** 200 samples (≈78 eligible) because 100 Adam steps per sample are the dominant cost.
-   The intervals are wide (93.05 ± 3.85%), and no bootstrap CIs were added.
+2. **C&W subset size.** 600 samples (≈231 eligible) — 100 Adam steps per sample are the dominant cost.
+   Intervals are still wide (94.62 ± 2.85%) and are reported with a bootstrap CI (§1.20) rather than as a
+   tight estimate.
 3. **Six seeds, no confidence intervals.** 42–47 give mean ± std but not tight CIs; the generator's variance
    (0–99.7%) shows how misleading a small-sample mean can be, which is why it is excluded from claims.
 4. **The LSTM is still seed-sensitive** (test recall 40.47–78.13%). Clipping + 4 epochs removed divergence,
    not variance; fixing it properly would mean changing the architecture (e.g. a feature-embedding input
    instead of a 122-step scalar sequence), which would break comparability with the previous results.
 5. **Adversarial training is ε-bounded only.** Under a minimum-distance attacker it provides ~1.5 points of
-   ASR reduction (91.55% vs 93.05%), i.e. nothing. Making it robust to C&W would require much larger
+   ASR reduction (92.75% vs 94.62%), i.e. nothing. Making it robust to C&W would require much larger
    perturbation budgets in training, which destroys clean accuracy on this dataset; not attempted.
 6. **Multi-class / other datasets.** The 5-class labels exist in the preprocessing output but the pipeline,
    UNSW-NB15 and CICIDS2017 preprocessors are untouched.
@@ -273,12 +312,12 @@ reproducibility) and of `presentation_slide_deck_outline.md`. Claims corrected:
 | Undefended FGSM ε=0.20 | acc 0.4820, "ASR" 16.45% | acc 0.7138 ± 0.0151, ASR 25.88 ± 2.75% |
 | Undefended PGD ε=0.10 | acc 0.5256, "ASR" 8.12% | acc 0.7435 ± 0.0148, ASR 16.21 ± 1.80% |
 | Undefended PGD ε=0.10, packet-realisable | — | acc 0.7453 ± 0.0156, ASR 15.40 ± 1.56%, 0 violations |
-| Undefended C&W L2 | acc 0.4875, "ASR" 39.09% | ART 0.7126, in-loop 0.9952 ± 0.0118; realisable 0.9305 ± 0.0385 |
+| Undefended C&W L2 | acc 0.4875, "ASR" 39.09% | ART 0.7103 ± 0.0866, in-loop 0.9975 ± 0.0060; realisable 0.9462 ± 0.0285 |
 | Hybrid vs FGSM ε=0.20 | acc 0.7860, "ASR" 31.98% | acc 0.7451 ± 0.0133, adaptive ASR 17.80 ± 2.73%, transferred 6.47 ± 3.16% |
 | Hybrid vs PGD ε=0.10 | acc 0.7956, "ASR" 30.06% | acc 0.7595 ± 0.0138, adaptive ASR 12.85 ± 2.88%, transferred 5.25 ± 1.11% |
-| Hybrid vs realisable C&W | acc 0.5750, "ASR" 44.55% | acc 0.4633 ± 0.0393, adaptive ASR 92.93 ± 5.19% |
+| Hybrid vs realisable C&W | acc 0.5750, "ASR" 44.55% | acc 0.4508 ± 0.0269, adaptive ASR 94.31 ± 3.83% |
 | Exploratory generator | 0.00% baseline / 100.00% defended | 98.48 / 8.12 / 99.68 / 26.31 / 0.00 / 0.00% undefended (per seed) |
-| Latency (baseline DNN) | 0.3424 ms, 1,000,700 PPS (model-only) | 0.177 ms median (fast path) / 1.176 ms (sklearn path) end-to-end, 5,228 ± 589 samples/s |
+| Latency (baseline DNN) | 0.3424 ms, 1,000,700 PPS (model-only) | 0.106 ms median (fast path) / 0.973 ms (sklearn path) end-to-end, 8,446 ± 1,285 samples/s |
 
 ---
 
@@ -301,6 +340,10 @@ reproducibility) and of `presentation_slide_deck_outline.md`. Claims corrected:
 5. **Plots** regenerated from the new JSON: `results/plots/*.png`, transferability heatmap included.
 6. **Consistency check:** every number in `README.md` and `presentation_slide_deck_outline.md` was copied
    from `results/summary_tables.md` / `results/summary.json` / named per-seed keys.
+7. **From-scratch rebuild (round 3):** fresh sandbox, new virtualenv, dataset re-downloaded, no cached
+   processed arrays or checkpoints → `make seeds` reproduced every metric of the previous six-seed run
+   (FGSM/PGD/realisable-PGD/defense numbers bitwise identical; only the C&W subset size and the
+   machine-dependent latency entries changed, both by design), then `pytest` → **35 passed**.
 
 ### Runtime budget
 

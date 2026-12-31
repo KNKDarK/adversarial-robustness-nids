@@ -5,8 +5,9 @@
 **Focus:** 6-Step Methodology Pipeline, Adversarial Vulnerability, Adaptive Defense Evaluation, and End-to-End Feasibility
 
 > All numbers below come from the methodology-v1 runs (`results/seed_{42..47}.json`, aggregated in
-> `results/summary.json`). Values are mean ± std over six seeds unless a single run is named. If a
-> number here disagrees with `results/summary_tables.md`, the JSON wins.
+> `results/summary.json`). Values are mean ± std over six seeds unless a single run is named; the
+> summary JSON also carries a 95 % bootstrap CI of every mean. If a number here disagrees with
+> `results/summary_tables.md`, the JSON wins.
 
 ---
 
@@ -15,12 +16,12 @@
 - **Subtitle:** Targeted Evasion Attacks, Adaptive Defense Evaluation, and End-to-End CPU Feasibility
 - **Team Members & Supervisors:** [Names / Roll Numbers / Department]
 - **Key Takeaway:** Targeted, traffic-constrained perturbations flip up to **25.88 ± 2.75%** of the attacks
-  that the detector catches on clean input (FGSM ε=0.20) and up to **99.52 ± 1.18%** for an in-loop C&W L2 —
-  **93.05 ± 3.85%** when the perturbation is forced to stay packet-realisable (integer counts, bounded
+  that the detector catches on clean input (FGSM ε=0.20) and up to **99.75 ± 0.60%** for an in-loop C&W L2 —
+  **94.62 ± 2.85%** when the perturbation is forced to stay packet-realisable (integer counts, bounded
   rates). The best defense we could verify under an **adaptive** attacker (multi-ε adversarial training +
   input quantisation) reduces the ε-bounded ASR to **17.80 ± 2.73%** (FGSM ε=0.20) and **12.85 ± 2.88%**
-  (PGD ε=0.10) — a real but modest gain that vanishes under the minimum-distance attacker (92.93 ± 5.19%).
-  End-to-end inference costs **0.18–0.22 ms per packet (≈4,500–5,200 packets/s)** on the vectorised path.
+  (PGD ε=0.10) — a real but modest gain that vanishes under the minimum-distance attacker (94.31 ± 3.83%).
+  End-to-end inference costs **0.11–0.12 ms per packet (≈7,500–8,400 packets/s)** on the vectorised path.
 
 ---
 
@@ -92,7 +93,7 @@
 - **Undefended DNN, targeted toward Normal (conditional ASR):**
   - FGSM ε=0.01 → 3.53 ± 0.87% | ε=0.05 → 9.18 ± 1.87% | ε=0.10 → 14.44 ± 2.19% | ε=0.20 → **25.88 ± 2.75%**
   - PGD ε=0.10 (10 steps) → **16.21 ± 1.80%**; packet-realisable PGD ε=0.10 → **15.40 ± 1.56%**
-  - C&W L2 in-loop (200-sample subset) → **99.52 ± 1.18%**; realisable → **93.05 ± 3.85%**
+  - C&W L2 in-loop (600-sample subset) → **99.75 ± 0.60%**; realisable → **94.62 ± 2.85%**
 - **Control:** Gaussian noise at σ=0.05 / 0.10 flips only 1.37 ± 0.46% / 1.68 ± 0.44% → the gradient attack is
   doing real work, not just perturbing features (6.7–8.6× more effective).
 - **Caveat:** the old "accuracy collapse to 48%" figures came from *untargeted* attacks that break benign
@@ -128,7 +129,7 @@
   - FGSM ε=0.05: 9.18% → **7.48 ± 1.97%**
   - FGSM ε=0.20: 25.88% → **17.80 ± 2.73%**
   - PGD ε=0.10: 16.21% → **12.85 ± 2.88%** (EOT variant 12.75 ± 2.89%)
-  - Realisable in-loop C&W: 93.05% → **92.93 ± 5.19%** — no gain outside the ε-ball
+  - Realisable in-loop C&W: 94.62% → **94.31 ± 3.83%** — no gain outside the ε-ball
 - **The trap:** the same hybrid looks far better under *transferred* attacks (3.45% / 6.47% / 5.25%). That
   gap is gradient masking, and it is what the previous version of this project reported as success.
 - Quantisation alone and temperature scaling alone change **nothing** adaptively (9.44% / 16.21% ≈ baseline).
@@ -140,11 +141,12 @@
 - *Figure:* `results/plots/realtime_feasibility_benchmark.png`
 - **Per-packet path** (scaler + one-hot + optional sanitizer + model forward), 50 warm-up + 1000 timed runs,
   `torch.set_num_threads(1)`:
-  - Baseline DNN, scikit-learn transform: median **1.176 ms**, p95 1.441 ms, ~**827 samples/s**
-  - Baseline DNN, **vectorised fast path**: median **0.177 ms**, p95 0.263 ms, **5,228 ± 589 samples/s**
-  - Hybrid, vectorised fast path: median **0.217 ms**, p95 0.290 ms, **4,476 ± 678 samples/s**
+  - Baseline DNN, scikit-learn transform: median **0.973 ms**, p95 1.305 ms, ~**994 samples/s**
+  - Baseline DNN, **vectorised fast path**: median **0.106 ms**, p95 0.180 ms, **8,446 ± 1,285 samples/s**
+  - Hybrid, vectorised fast path: median **0.124 ms**, p95 0.187 ms, **7,497 ± 907 samples/s**
 - **Verdict:** the 50 ms budget is met with two orders of magnitude to spare, and the 1,000 pps target is met
-  on the fast path (4.5–5.2×), while the scikit-learn transform alone caps the legacy path at ~0.8×.
+  on the fast path (7.5–8.4×) and only borderline (≈1×) on the scikit-learn path. Latency is
+  machine-dependent; an earlier sandbox measured 0.18 ms / 5,228 samples/s for the same fast path.
 - The earlier "700k–1M PPS" claims timed only batched model forward passes and are withdrawn.
 
 ---
@@ -152,7 +154,7 @@
 ### Slide 12: Conclusion & Future Scope
 - **Conclusions:**
   - Targeted, constraint-respecting attacks evade a meaningful share of detected traffic; an in-loop C&W
-    evades essentially all of it (99.52%; 93.05% packet-realisable).
+    evades essentially all of it (99.75%; 94.62% packet-realisable).
   - Only adversarial training (alone or in the hybrid) reduces **adaptive** ASR, by ~19–31% relative and only
     inside the ε-ball it was trained on; under the minimum-distance attacker every defense is at 90–99%.
   - Quantisation, temperature scaling and distillation provide no adaptive robustness — they only look good
