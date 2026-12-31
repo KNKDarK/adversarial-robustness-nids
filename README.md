@@ -35,7 +35,7 @@ the most recent run and is not a source of reported numbers.
 - **Single-binary task.** Only Normal vs Attack is attacked. The 5-class macro labels are preprocessed
   but not used by the pipeline.
 - **No defense in this repository survives a strong adaptive attacker.** Under an L∞-bounded threat model
-  the hybrid lowers ASR by ~1.25–1.45×; under a minimum-distance C&W attacker every defense is evaded at
+  the hybrid lowers ASR by ~1.2–1.45×; under a minimum-distance C&W attacker every defense is evaded at
   91–100%. See [Failure Analysis](#failure-analysis-what-does-not-work-and-why).
 - **Latency is measured on a 2-vCPU cloud sandbox** (~0.18 ms/packet on the vectorised preprocessing path),
   not on commodity router hardware.
@@ -226,7 +226,7 @@ adversarial training 79.81 ± 0.52%, distilled student 80.14 ± 0.49%, hybrid 80
 
 Reading:
 
-- Only adversarial training (alone or inside the hybrid) reduces adaptive ASR, and only by ~1.25–1.45×
+- Only adversarial training (alone or inside the hybrid) reduces adaptive ASR, and only by ~1.2–1.45×
   under an L∞-bounded attacker (FGSM ε=0.10: 14.44% → 11.92%; FGSM ε=0.20: 25.88% → 17.80%;
   PGD ε=0.10: 16.21% → 12.85%).
 - Quantisation and temperature scaling reduce **nothing** once the attacker sees through them; they only

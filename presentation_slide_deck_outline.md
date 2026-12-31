@@ -153,7 +153,7 @@
 - **Conclusions:**
   - Targeted, constraint-respecting attacks evade a meaningful share of detected traffic; an in-loop C&W
     evades essentially all of it (99.52%; 93.05% packet-realisable).
-  - Only adversarial training (alone or in the hybrid) reduces **adaptive** ASR, by ~25–31% relative and only
+  - Only adversarial training (alone or in the hybrid) reduces **adaptive** ASR, by ~19–31% relative and only
     inside the ε-ball it was trained on; under the minimum-distance attacker every defense is at 90–99%.
   - Quantisation, temperature scaling and distillation provide no adaptive robustness — they only look good
     against transferred attacks.
