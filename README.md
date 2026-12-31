@@ -374,7 +374,8 @@ visible.
 │       └── generate_visualizations.py # result plots from results JSON
 ├── tests/                             # pytest suite (preprocessing, masking, realisability, metrics,
 │                                      # seeds, aggregation/CI, results-schema contract)
-├── Makefile                           # venv / data / seeds / plots / test / verify targets
+├── Makefile                           # venv / data / seeds / plots / test / audit / verify targets
+├── scripts/audit_numbers.py           # provenance check: docs numbers vs results/*.json
 ├── models_saved/                      # per-seed checkpoints (gitignored) + legacy checkpoints
 ├── results/                           # seed_*.json, summary.json, summary_tables.md, plots, latex
 ├── requirements.txt                   # pinned
@@ -394,14 +395,16 @@ visible.
   reused only if its metadata matches exactly, so changing the protocol forces retraining.
 - Dependencies are pinned with `==` in `requirements.txt` (the unused `tensorflow`, `foolbox`,
   `torchvision` and `tqdm` entries were removed after verifying nothing imports them).
-- `pytest` (35 tests) covers: 122-dimensional leakage-free preprocessing, unit-interval scaling,
+- `pytest` (37 tests) covers: 122-dimensional leakage-free preprocessing, unit-interval scaling,
   fast-path/`sklearn` transform parity, immutable-feature preservation after constrained PGD/FGSM,
   the realisability projection (integer rounding, zero violations, eps-ball compliance, gradient flow
   through the dithered sanitizer), the conditional ASR (hand-computed 40/80 → 0.50) with FNR reported
   separately, seed-to-seed reproducibility of trained model predictions, the aggregation layer
-  (mean/std/bootstrap CI, missing values, Markdown/LaTeX rendering) and a contract test on the committed
+  (mean/std/bootstrap CI, missing values, Markdown/LaTeX rendering), a contract test on the committed
   results JSON (required keys, targeted attacks, zero integer violations for realisable attacks,
-  adaptive + transferred attack for every configuration).
+  adaptive + transferred attack for every configuration) and a **documentation audit**
+  (`scripts/audit_numbers.py`, also exposed as `make audit`) that fails if any number in this README or in
+  the slide outline cannot be found in `results/*.json`.
 
 ## Citation & report
 

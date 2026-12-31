@@ -9,7 +9,7 @@ PY ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python)
 SEEDS ?= 42 43 44 45 46 47
 DATASET_URL ?= https://codeload.github.com/defcom17/NSL_KDD/tar.gz/refs/heads/master
 
-.PHONY: help venv data pipeline seeds plots test verify clean
+.PHONY: help venv data pipeline seeds plots test audit verify clean
 
 help:
 	@echo "targets:"
@@ -18,7 +18,8 @@ help:
 	@echo "  pipeline  single full pipeline run for SEED=42"
 	@echo "  seeds     six-seed matrix ($(SEEDS)) + summary/tables"
 	@echo "  plots     regenerate results/plots/*.png from results/seed_42.json"
-	@echo "  test      run the pytest suite (35 tests)"
+	@echo "  test      run the pytest suite (37 tests)"
+	@echo "  audit     check every README/slide number against results/*.json"
 	@echo "  verify    plots + schema/consistency checks + tests"
 	@echo "  clean     remove generated caches (keeps data/ and models_saved/)"
 
@@ -49,7 +50,10 @@ plots:
 test:
 	$(PY) -m pytest
 
-verify: plots test
+audit:
+	$(PY) scripts/audit_numbers.py
+
+verify: plots audit test
 	$(PY) -c "import json; s=json.load(open('results/summary.json')); print('seeds', s['seeds'], '| runs', s['n_runs'])"
 
 clean:

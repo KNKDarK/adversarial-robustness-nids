@@ -260,11 +260,12 @@ reproducibility) and of `presentation_slide_deck_outline.md`. Claims corrected:
   plots ASR per attack family per configuration; `tests/test_summarize.py` (11 tests) covers the aggregation,
   bootstrap CI and both table writers, plus a contract test on the committed `results/seed_42.json`
   (required keys, targeted attacks, zero integer violations for realisable attacks, adaptive + transferred
-  attacks for every configuration). `RealisabilityProjection.decode_numeric` (with a test) maps an attacked
+  attacks for every configuration). `scripts/audit_numbers.py` (+ `tests/test_docs_numbers.py`, `make audit`)
+  fails the suite if any decimal in the README or slide outline cannot be found in `results/*.json`. `RealisabilityProjection.decode_numeric` (with a test) maps an attacked
   feature vector back to raw KDD field values so the realisability claim is checkable field by field.
 - **Files:** `Makefile`, `src/evaluation/generate_visualizations.py`, `src/preprocessing/nsl_kdd.py`,
   `tests/test_summarize.py`, `tests/test_realisability.py`, `README.md`.
-- **Verification:** `pytest` → **35 passed**; a from-scratch rebuild of the whole six-seed matrix in a fresh
+- **Verification:** `pytest` → **37 passed**; a from-scratch rebuild of the whole six-seed matrix in a fresh
   sandbox (new virtualenv, re-downloaded dataset, no cached checkpoints) reproduced every non-latency number
   of the previous run bitwise.
 
@@ -343,7 +344,7 @@ reproducibility) and of `presentation_slide_deck_outline.md`. Claims corrected:
 7. **From-scratch rebuild (round 3):** fresh sandbox, new virtualenv, dataset re-downloaded, no cached
    processed arrays or checkpoints → `make seeds` reproduced every metric of the previous six-seed run
    (FGSM/PGD/realisable-PGD/defense numbers bitwise identical; only the C&W subset size and the
-   machine-dependent latency entries changed, both by design), then `pytest` → **35 passed**.
+   machine-dependent latency entries changed, both by design), then `pytest` → **37 passed**.
 
 ### Runtime budget
 
